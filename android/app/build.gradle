@@ -104,8 +104,8 @@ android {
         applicationId "com.trendzomockup"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 16
-        versionName "1.8.0"
+        versionCode 17
+        versionName "1.8.1"
     }
     signingConfigs {
         debug {
