@@ -6,10 +6,13 @@ interface OnboardingState {
   applicationId: string | null;
   ownerEmail: string | null;
   uploadToken: string | null;
+  /** Phone (+91 E.164) the server verified when it issued `uploadToken`. */
+  uploadPhone: string | null;
   hydrated: boolean;
   setApplication: (id: string, email: string) => void;
   clearApplication: () => void;
-  setUploadToken: (token: string | null) => void;
+  setUploadSession: (token: string, phone: string) => void;
+  clearUploadSession: () => void;
   _setHydrated: () => void;
 }
 
@@ -23,11 +26,14 @@ export const useOnboarding = create<OnboardingState>()(
       applicationId: null,
       ownerEmail: null,
       uploadToken: null,
+      uploadPhone: null,
       hydrated: false,
       setApplication: (id, email) =>
         set({ applicationId: id, ownerEmail: email.trim().toLowerCase() }),
-      clearApplication: () => set({ applicationId: null, ownerEmail: null, uploadToken: null }),
-      setUploadToken: (token) => set({ uploadToken: token }),
+      clearApplication: () =>
+        set({ applicationId: null, ownerEmail: null, uploadToken: null, uploadPhone: null }),
+      setUploadSession: (token, phone) => set({ uploadToken: token, uploadPhone: phone }),
+      clearUploadSession: () => set({ uploadToken: null, uploadPhone: null }),
       _setHydrated: () => set({ hydrated: true }),
     }),
     {
@@ -37,6 +43,7 @@ export const useOnboarding = create<OnboardingState>()(
         applicationId: s.applicationId,
         ownerEmail: s.ownerEmail,
         uploadToken: s.uploadToken,
+        uploadPhone: s.uploadPhone,
       }),
       // Flip `hydrated` on both success and error (state is undefined on a
       // rehydration failure) so the app gate can never hang on a blank screen.

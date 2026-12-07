@@ -30,7 +30,7 @@ export function normalizeAuthError(err: unknown): AuthError {
             details?: {
               applicationId?: string;
               ownerEmail?: string;
-            onboardingToken?: string;
+              onboardingToken?: string;
               [k: string]: unknown;
             };
           };
@@ -38,7 +38,13 @@ export function normalizeAuthError(err: unknown): AuthError {
       | undefined;
     const e = data?.error;
     if (e?.code || e?.message) {
-      const { onboardingToken, ...safeDetails } = e.details ?? {};
+      // Keep the upload token out of `details` (callers log them). Validation errors carry an
+      // ARRAY of field issues, which must stay an array for the forms to highlight fields.
+      let details: any = e.details;
+      let onboardingToken: unknown;
+      if (details && !Array.isArray(details)) {
+        ({ onboardingToken, ...details } = details);
+      }
       return {
         code: e.code ?? 'error',
         message: friendly(e.code, e.message),
@@ -47,7 +53,7 @@ export function normalizeAuthError(err: unknown): AuthError {
         applicationId: e.details?.applicationId,
         ownerEmail: e.details?.ownerEmail,
         onboardingToken: typeof onboardingToken === 'string' ? onboardingToken : undefined,
-        details: safeDetails,
+        details,
       };
     }
     if (!err.response) {

@@ -74,7 +74,10 @@ function validateStep(s: number, f: ApplicationFields): Record<string, string> {
 export function ApplicationFormScreen({ navigation, route }: ScreenProps<'ApplicationForm'>) {
   const toast = useToast();
   const setApplication = useOnboarding((s) => s.setApplication);
-  const setUploadToken = useOnboarding((s) => s.setUploadToken);
+  const uploadToken = useOnboarding((s) => s.uploadToken);
+  const uploadPhone = useOnboarding((s) => s.uploadPhone);
+  const setUploadSession = useOnboarding((s) => s.setUploadSession);
+  const clearUploadSession = useOnboarding((s) => s.clearUploadSession);
 
   const f = useApplicationDraft((s) => s.fields);
   const docs = useApplicationDraft((s) => s.docs);
@@ -97,8 +100,10 @@ export function ApplicationFormScreen({ navigation, route }: ScreenProps<'Applic
   // methods in a modal. Holds the prefill values to carry into LoginScreen.
   const [loginPrompt, setLoginPrompt] = useState<{ email: string; phone: string } | null>(null);
 
-  // Phone-OTP verification - required before a signup can be submitted.
-  const [phoneVerified, setPhoneVerified] = useState(false);
+  // Phone-OTP verification - required before a signup can be submitted. "Verified" means the
+  // server checked the OTP and issued an upload session for exactly this number, so it
+  // survives leaving the screen or restarting the app along with the saved draft.
+  const phoneVerified = !!uploadToken && uploadPhone === toE164(f.ownerPhone);
   const [otpSent, setOtpSent] = useState(false);
   const [otp, setOtp] = useState('');
   const [otpBusy, setOtpBusy] = useState(false);
@@ -108,11 +113,15 @@ export function ApplicationFormScreen({ navigation, route }: ScreenProps<'Applic
   const otpClient = useOtp(fetchOtpConfig);
   const OTP_LENGTH = otpClient.otpLength;
 
-  // Path A: seed + lock the verified phone once the draft has hydrated.
+  // Once the draft has hydrated: seed the phone verified at login, or send a restored draft
+  // that is no longer verified back to the Owner step (later steps need the upload session).
   useEffect(() => {
-    if (!hydrated || !verifiedFromLogin) return;
-    setField('ownerPhone', nationalPhone(verifiedFromLogin));
-    setPhoneVerified(true);
+    if (!hydrated) return;
+    if (verifiedFromLogin) {
+      setField('ownerPhone', nationalPhone(verifiedFromLogin));
+    } else if (!phoneVerified && step > 1) {
+      setStep(1);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hydrated]);
 
@@ -145,8 +154,7 @@ export function ApplicationFormScreen({ navigation, route }: ScreenProps<'Applic
   };
 
   const resetPhoneVerification = () => {
-    setPhoneVerified(false);
-    setUploadToken(null);
+    clearUploadSession();
     setOtpSent(false);
     setOtp('');
     setOtpErr(undefined);
@@ -183,17 +191,19 @@ export function ApplicationFormScreen({ navigation, route }: ScreenProps<'Applic
     setOtpBusy(true);
     try {
       const proof = await otpClient.verify(code);
+      const token = await createOnboardingSession(proof.accessToken, proof.provider);
+      setUploadSession(token, toE164(f.ownerPhone));
       Haptics.success();
-      setPhoneVerified(true);
       setOtpSent(false);
-      try {
-        setUploadToken(await createOnboardingSession(proof.accessToken, proof.provider));
-      } catch {
-        setUploadToken(null);
-        toast.show('Phone verified. Document uploads are temporarily unavailable; you can submit without them.', 'info');
-      }
     } catch (e: any) {
-      setOtpErr(e?.message ?? 'Invalid or expired OTP.');
+      // The code is single-use, so start over from "Verify phone" with the reason shown.
+      setOtpSent(false);
+      setOtp('');
+      setOtpErr(
+        e?.code === 'invalid_credentials'
+          ? 'We could not verify that code. Please request a new one.'
+          : e?.message ?? 'Invalid or expired OTP.',
+      );
     } finally {
       setOtpBusy(false);
     }

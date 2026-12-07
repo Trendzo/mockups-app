@@ -1,6 +1,7 @@
 jest.mock('../src/api/client', () => ({
   getJson: jest.fn(),
   postJson: jest.fn(),
+  postMultipart: jest.fn(),
   unwrapEnvelope: (payload: { data?: unknown }) => payload?.data ?? payload,
 }));
 jest.mock('../src/api/auth', () => ({
@@ -10,8 +11,9 @@ jest.mock('../src/api/auth', () => ({
 jest.mock('../src/utils/image', () => ({ toFormFile: jest.fn() }));
 
 import { authHttp } from '../src/api/auth';
-import { getJson, postJson } from '../src/api/client';
+import { getJson, postJson, postMultipart } from '../src/api/client';
 import { checkIdentity, submitApplication, uploadDocument } from '../src/api/onboarding';
+import { useAuth } from '../src/store/auth';
 import { useOnboarding } from '../src/store/onboarding';
 import type { ApplicationInput } from '../src/types/onboarding';
 
@@ -22,7 +24,12 @@ beforeEach(() => {
   publicHttp.post.mockReset();
   (getJson as jest.Mock).mockReset();
   (postJson as jest.Mock).mockReset();
+  (postMultipart as jest.Mock).mockReset();
+  useAuth.setState({ token: null });
+  useOnboarding.getState().clearUploadSession();
 });
+
+const photo = { uri: 'file:///photo.jpg', name: 'photo.jpg', type: 'image/jpeg' };
 
 it('checks signup identity through the same service as login, without the protected API client', async () => {
   publicHttp.get.mockResolvedValue({ data: { data: { accountExists: false } } });
@@ -49,14 +56,35 @@ it('submits consent and application details through the signup service', async (
 });
 
 it('uses a phone-verified applicant token only for the scoped document endpoint', async () => {
-  useOnboarding.getState().setUploadToken('signup-upload-token');
+  useOnboarding.getState().setUploadSession('signup-upload-token', '+919876543210');
   publicHttp.post.mockResolvedValue({ data: { data: { url: 'https://example.com/photo.jpg' } } });
-  await uploadDocument({ uri: 'file:///photo.jpg', name: 'photo.jpg', type: 'image/jpeg' });
+  await uploadDocument(photo);
   expect(publicHttp.post).toHaveBeenCalledWith(
     '/uploads/onboarding', expect.any(FormData),
     expect.objectContaining({
       headers: expect.objectContaining({ Authorization: 'Bearer signup-upload-token' }),
     }),
   );
-  useOnboarding.getState().setUploadToken(null);
+  expect(postMultipart).not.toHaveBeenCalled();
+});
+
+it('uploads KYC documents of a signed-in retailer with their own session', async () => {
+  useAuth.setState({ token: 'retailer-token' });
+  (postMultipart as jest.Mock).mockResolvedValue({ data: { url: 'https://example.com/kyc.jpg' } });
+  await expect(uploadDocument(photo)).resolves.toEqual({ url: 'https://example.com/kyc.jpg' });
+  expect(postMultipart).toHaveBeenCalledWith('/uploads?folder=onboarding', expect.any(FormData));
+  expect(publicHttp.post).not.toHaveBeenCalled();
+});
+
+it('asks an unverified applicant to verify instead of calling the server', async () => {
+  await expect(uploadDocument(photo)).rejects.toThrow('Verify your phone number first');
+  expect(publicHttp.post).not.toHaveBeenCalled();
+  expect(postMultipart).not.toHaveBeenCalled();
+});
+
+it('drops an expired applicant session so the form asks for verification again', async () => {
+  useOnboarding.getState().setUploadSession('old-token', '+919876543210');
+  publicHttp.post.mockRejectedValue({ status: 401 });
+  await expect(uploadDocument(photo)).rejects.toThrow('verification expired');
+  expect(useOnboarding.getState().uploadToken).toBeNull();
 });

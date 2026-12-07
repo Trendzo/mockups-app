@@ -1,9 +1,11 @@
 import {
   getJson,
   postJson,
+  postMultipart,
   unwrapEnvelope,
 } from './client';
 import { authHttp, normalizeAuthError } from './auth';
+import { useAuth } from '../store/auth';
 import { useOnboarding } from '../store/onboarding';
 import { toFormFile, UploadFile } from '../utils/image';
 import {
@@ -37,26 +39,34 @@ export interface AppealThread {
   messages: AppealMessage[];
 }
 
-// ---- A) Document upload (phone-verified applicant session) ----
+// ---- A) Document upload ----
+// Two kinds of caller, two credentials. A signed-in retailer (KYC, change requests) uploads
+// with their own session. An applicant has no account yet, so they use the upload-only token
+// the server issued after verifying their phone.
 export async function uploadDocument(file: UploadFile): Promise<UploadResult> {
-  const token = useOnboarding.getState().uploadToken;
-  if (!token) {
-    throw new Error('Document upload is unavailable right now. You can submit without photos and add them later after verifying your phone.');
+  const signedIn = !!useAuth.getState().token;
+  const applicantToken = useOnboarding.getState().uploadToken;
+  if (!signedIn && !applicantToken) {
+    throw new Error('Verify your phone number first, then upload the document.');
   }
   const form = new FormData();
   form.append('file', toFormFile(file) as unknown as Blob);
   try {
-    const res = await authHttp.post<{ data: UploadResult }>(
-      '/uploads/onboarding',
-      form,
-      { headers: { 'Content-Type': 'multipart/form-data', Authorization: `Bearer ${token}` }, timeout: 120000 },
-    );
+    if (signedIn) {
+      const res = await postMultipart<{ data: UploadResult }>('/uploads?folder=onboarding', form);
+      return unwrapEnvelope<UploadResult>(res);
+    }
+    const res = await authHttp.post<{ data: UploadResult }>('/uploads/onboarding', form, {
+      headers: { 'Content-Type': 'multipart/form-data', Authorization: `Bearer ${applicantToken}` },
+      timeout: 120000,
+    });
     return unwrapEnvelope<UploadResult>(res.data);
   } catch (e) {
     const error = normalizeAuthError(e);
-    if (error.status === 401) {
-      useOnboarding.getState().setUploadToken(null);
-      throw new Error('Document upload verification expired. Verify your phone again from the login screen.');
+    // A signed-in 401 is handled by the API client (it ends the session).
+    if (!signedIn && error.status === 401) {
+      useOnboarding.getState().clearUploadSession();
+      throw new Error('Your phone verification expired. Verify your phone again, then upload.');
     }
     throw error;
   }

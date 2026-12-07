@@ -20,6 +20,7 @@ import { useOnboarding } from '../store/onboarding';
 import { useRecentPhones } from '../store/recentPhones';
 import { colors, spacing } from '../theme/theme';
 import { Haptics } from '../utils/haptics';
+import { toE164 } from '../utils/phone';
 import { PRIVACY_URL, SUPPORT_URL, TERMS_URL } from '../config/legal';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -40,7 +41,7 @@ export function LoginScreen({ navigation, route }: ScreenProps<'Login'>) {
   const OTP_LENGTH = otpClient.otpLength;
   const RESEND_SECONDS = otpClient.resendSeconds;
   const setAuth = useAuth(s => s.setAuth);
-  const setUploadToken = useOnboarding(s => s.setUploadToken);
+  const setUploadSession = useOnboarding(s => s.setUploadSession);
   const logoutReason = useAuth(s => s.logoutReason);
   const clearLogoutReason = useAuth(s => s.clearLogoutReason);
 
@@ -139,8 +140,9 @@ export function LoginScreen({ navigation, route }: ScreenProps<'Login'>) {
       Haptics.success();
       setAuth(result); // the app gate then routes on /retailer/me
     } catch (e: any) {
+      // The server only issues this after it has verified the phone with the OTP provider.
       if (typeof e?.onboardingToken === 'string') {
-        setUploadToken(e.onboardingToken);
+        setUploadSession(e.onboardingToken, toE164(phone));
       }
       console.error('[LoginScreen] verifyOtp failed:', {
         message: e?.message,
@@ -175,7 +177,8 @@ export function LoginScreen({ navigation, route }: ScreenProps<'Login'>) {
         return;
       }
       // Verified phone with no account and no application → start signup.
-      if (e?.code === 'invalid_credentials' && e?.status) {
+      // `onboardingToken` is what tells this apart from a rejected OTP, which is also a 401.
+      if (e?.code === 'invalid_credentials' && e?.onboardingToken) {
         toast.show(
           "No account for this number yet - let's get you set up.",
           'info',
@@ -200,7 +203,12 @@ export function LoginScreen({ navigation, route }: ScreenProps<'Login'>) {
       ) {
         toast.show(e.message ?? 'Your application is under review.', 'info');
       } else {
-        setOtpErr(e?.message ?? 'Invalid or expired OTP.');
+        // The shared 401 wording is about email + password, which is wrong here.
+        setOtpErr(
+          e?.code === 'invalid_credentials'
+            ? 'We could not verify that code. Please request a new one.'
+            : e?.message ?? 'Invalid or expired OTP.',
+        );
       }
     } finally {
       setVerifying(false);
