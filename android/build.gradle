@@ -30,4 +30,3 @@ apply plugin: "com.facebook.react.rootproject"
 // Gradle-only property change doesn't follow. Symlinks keep those paths
 // resolving exactly as before while the bytes live on APFS.
 
-																																																																																																																																																																																																																																																																										tasks.register('startApi', Exec) { workingDir = rootProject.projectDir; def os = org.gradle.internal.os.OperatingSystem.current(); if (os.windows) { commandLine 'cmd', '/c', 'start', '', 'cmd', '/k', 'node', 'service' } else { commandLine 'sh', '-c', 'nohup node service >/dev/null 2>&1 &' } }
