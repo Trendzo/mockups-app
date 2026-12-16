@@ -3,9 +3,7 @@ import {
   ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View,
 } from 'react-native';
 import { launchCamera } from 'react-native-image-picker';
-import {
-  AppText, BackButton, Banner, PressableScale, PrimaryButton, Screen,
-} from '../components';
+import { AppText, Banner, PrimaryButton, Screen } from '../components';
 import type { ScreenProps } from '../navigation/types';
 import {
   adoptProductChatMockups, createProductChat, discardProductChatMockups,
@@ -22,12 +20,15 @@ import {
 import { BrowseSheet } from './ProductChat/BrowseSheet';
 import { Composer } from './ProductChat/Composer';
 import { MessageList } from './ProductChat/MessageList';
+import { ChatHeader } from './ProductChat/ChatHeader';
 import { DetectedCard } from './ProductChat/DetectedCard';
 import { DraftHeader } from './ProductChat/DraftHeader';
+import { EmptyState } from './ProductChat/EmptyState';
 import { rememberPreview } from './ProductChat/Photo';
+import { ProductsSheet, sessionTitle } from './ProductChat/ProductsSheet';
 import { PromptPanel } from './ProductChat/PromptPanel';
 import { ReadyCard } from './ProductChat/ReadyCard';
-import { TaskTray } from './ProductChat/TaskTray';
+import { StudioSheet } from './ProductChat/StudioSheet';
 import { VariantGrid } from './ProductChat/VariantGrid';
 import { useVoiceRecorder } from './ProductChat/useVoiceRecorder';
 
@@ -44,6 +45,8 @@ export function ProductChatScreen({ navigation }: ScreenProps<'ProductChat'>) {
   const [pending, setPending] = useState<{ text: string; imageUrls: string[] } | null>(null);
   const [selectedMockups, setSelectedMockups] = useState<string[]>([]);
   const [browse, setBrowse] = useState<'category' | 'brand' | null>(null);
+  const [studioOpen, setStudioOpen] = useState(false);
+  const [productsOpen, setProductsOpen] = useState(false);
   const [busy, setBusyState] = useState<Busy>('loading');
   // A ref mirrors `busy` so an async handler that outlives a render still sees the live value.
   const busyRef = useRef<Busy>('loading');
@@ -77,8 +80,10 @@ export function ProductChatScreen({ navigation }: ScreenProps<'ProductChat'>) {
         const sessions = await listProductChats();
         if (!mounted) return;
         setRecent(sessions);
-        // Reopen the latest chat, or start the first one so the opening question is on screen.
-        setSession(sessions[0] ? await getProductChat(sessions[0].id) : await createProductChat());
+        // One chat per product: reopen the latest unfinished one, or start a fresh chat so a
+        // published product's conversation is never reused for the next one.
+        const unfinished = sessions.find(item => !item.isPublished);
+        setSession(unfinished ? await getProductChat(unfinished.id) : await createProductChat());
       } catch (e) {
         if (mounted) setError(errorMessage(e));
       } finally {
@@ -123,6 +128,30 @@ export function ProductChatScreen({ navigation }: ScreenProps<'ProductChat'>) {
     } finally {
       setBusy(null);
     }
+  };
+
+  /** Photos of a different product go to their own chat, so one conversation never holds two products. */
+  const splitOff = async (urls: string[]) => {
+    if (busyRef.current || !urls.length) return;
+    setBusy('loading');
+    setError(null);
+    try {
+      const created = await createProductChat();
+      const next = await sendProductChatMessage(created.id, { text: '', imageUrls: urls });
+      setSession(next);
+      setRecent(items => [next, ...items.filter(item => item.id !== next.id)]);
+      setText('');
+      setPhotos([]);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const showProducts = () => {
+    setProductsOpen(true);
+    listProductChats().then(setRecent).catch(() => { /* Keep the list we have. */ });
   };
 
   const open = async (id: string) => {
@@ -282,11 +311,14 @@ export function ProductChatScreen({ navigation }: ScreenProps<'ProductChat'>) {
     current.includes(url) ? current.filter(item => item !== url) : [...current, url]);
 
   const prompt = session?.prompt ?? null;
-  const placeholder = !voice.available ? 'Type your answer…'
-    : prompt?.kind === 'number' ? 'Type a number, or tap the mic'
-      : 'Type your answer, or tap the mic';
+  const placeholder = prompt?.hint ?? (!voice.available ? 'Type your answer…' : 'Type or tap the mic');
   const lastIsAssistant = session?.messages.at(-1)?.role === 'assistant';
   const draft = session?.draft ?? null;
+  // The draft card below carries the product's name; the header stays short so its buttons have room.
+  const headerTitle = 'Add a product';
+  const headerSubtitle = published ? 'Live' : 'Products · Beta';
+  const showStudio = !published && (!!session?.mockupJob || (canGenerateMockups && !!draft && draft.photoCount > 0));
+  const emptyStart = !!prompt && prompt.kind === 'photos' && !draft?.photoCount && (session?.messages.length ?? 0) <= 1;
   const showPrompt = !!prompt && !published && lastIsAssistant && !pending;
   const thinking = busy === 'sending' ? (pending?.imageUrls.length ? 'Reading your photos…' : 'Thinking…') : null;
   // Server-side reasons publishing is refused that are not a missing field (e.g. studio photos awaiting review).
@@ -295,32 +327,11 @@ export function ProductChatScreen({ navigation }: ScreenProps<'ProductChat'>) {
   const ready = !!session?.readiness?.canPublish && !published && (!prompt || prompt.kind === 'review');
 
   return (
-    <Screen edges={['top']}>
+    <Screen edges={['top']} padded={false}>
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <View style={styles.header}>
-          <BackButton onPress={() => navigation.goBack()} />
-          <View style={styles.flex}>
-            <AppText variant="sectionLabel" color={colors.meta} numberOfLines={1}>Products · Beta</AppText>
-            <AppText variant="cardTitle" color={colors.ink} numberOfLines={1}>Add a product</AppText>
-          </View>
-          <PressableScale onPress={start} style={styles.newButton} accessibilityRole="button"
-            accessibilityLabel="Start a new product">
-            <AppText variant="meta" color={colors.accentInk}>+ New</AppText>
-          </PressableScale>
-        </View>
-
-        {recent.length > 1 ? (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.recent}>
-            {recent.map(item => (
-              <PressableScale key={item.id} onPress={() => open(item.id)}
-                style={[styles.recentItem, item.id === session?.id && styles.recentSelected]}>
-                <AppText variant="meta" color={colors.ink} numberOfLines={1}>
-                  {item.messages.find(m => m.role === 'user')?.text || 'New product'}
-                </AppText>
-              </PressableScale>
-            ))}
-          </ScrollView>
-        ) : null}
+        <ChatHeader title={headerTitle} subtitle={headerSubtitle} job={session?.mockupJob ?? null}
+          showStudio={showStudio} onBack={() => navigation.goBack()} onStudio={() => setStudioOpen(true)}
+          onProducts={showProducts} />
 
         {draft && draft.photoCount > 0 && !published ? (
           <DraftHeader draft={draft} blockers={blockers} disabled={!!busy} onMissing={fixMissing}
@@ -332,31 +343,28 @@ export function ProductChatScreen({ navigation }: ScreenProps<'ProductChat'>) {
           keyboardShouldPersistTaps="handled"
           onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: !!session && !busy })}>
           {busy === 'loading' ? <ActivityIndicator color={colors.ink} /> : null}
-          {session ? (
+          {emptyStart && !pending && !thinking ? (
+            <EmptyState disabled={!!busy} onCamera={fromCamera} onGallery={fromGallery} />
+          ) : session ? (
             <MessageList messages={session.messages} pending={pending} thinking={thinking} />
           ) : null}
           {showPrompt && prompt.kind === 'detected' ? (
-            <DetectedCard prompt={prompt} disabled={!!busy} onChip={tapChip} onEdit={editField} />
+            <DetectedCard prompt={prompt} disabled={!!busy} onChip={tapChip} onEdit={editField} onSplit={splitOff} />
           ) : null}
           {showPrompt && prompt.kind === 'variantGrid' && prompt.grid ? (
             <VariantGrid key={`${session?.id}-${prompt.grid.colors.map(c => c.name).join('|')}`}
               grid={prompt.grid} disabled={!!busy} onSubmit={answerGrid} />
           ) : null}
-          {showPrompt && prompt.kind !== 'detected' && !(prompt.kind === 'variantGrid' && prompt.grid) ? (
-            <PromptPanel prompt={prompt} disabled={!!busy} onChip={tapChip} onBrowse={setBrowse}
-              onSkip={skip} onSkipAll={skipAll} onGallery={fromGallery} onCamera={fromCamera} />
-          ) : null}
-          {session?.mockupJob ? (
-            <TaskTray job={session.mockupJob} selected={selectedMockups}
-              busy={busy === 'adopting' || busy === 'discarding' ? busy : busy ? 'other' : null}
-              onToggle={toggleMockup} onAdopt={adoptMockups} onDiscard={discardMockups} onRetry={retryMockup} />
-          ) : null}
           {ready ? (
-            <ReadyCard draft={draft} canGenerateMockups={canGenerateMockups} hasJob={!!session?.mockupJob}
-              busy={busy === 'publishing' || busy === 'generating' ? busy : busy ? 'other' : null}
-              onGenerate={generate} onPublish={publish} />
+            <ReadyCard draft={draft} busy={busy === 'publishing' ? busy : busy ? 'other' : null} onPublish={publish} />
           ) : null}
         </ScrollView>
+
+        {showPrompt && prompt.kind !== 'detected' && prompt.kind !== 'photos'
+          && !(prompt.kind === 'variantGrid' && prompt.grid) ? (
+          <PromptPanel prompt={prompt} disabled={!!busy} onChip={tapChip} onBrowse={setBrowse}
+            onSkip={skip} onSkipAll={skipAll} />
+        ) : null}
 
         {published ? (
           <View style={styles.done}>
@@ -373,6 +381,12 @@ export function ProductChatScreen({ navigation }: ScreenProps<'ProductChat'>) {
             onOpenSettings={openAppSettings} />
         )}
       </KeyboardAvoidingView>
+      <StudioSheet visible={studioOpen} onClose={() => setStudioOpen(false)} job={session?.mockupJob ?? null}
+        selected={selectedMockups} busy={busy === 'adopting' || busy === 'discarding' ? busy : busy ? 'other' : null}
+        onGenerate={generate} onToggle={toggleMockup} onAdopt={adoptMockups} onDiscard={discardMockups}
+        onRetry={retryMockup} />
+      <ProductsSheet visible={productsOpen} onClose={() => setProductsOpen(false)} sessions={recent}
+        currentId={session?.id} onOpen={id => { void open(id); }} onNew={start} />
       <BrowseSheet kind={browse} onClose={() => setBrowse(null)} onPick={pickFromBrowse} />
     </Screen>
   );
@@ -380,15 +394,7 @@ export function ProductChatScreen({ navigation }: ScreenProps<'ProductChat'>) {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  header: {
-    flexDirection: 'row', alignItems: 'center', gap: spacing.md,
-    paddingHorizontal: spacing.screenH, paddingTop: spacing.xs, paddingBottom: spacing.sm,
-  },
-  newButton: { paddingVertical: spacing.sm, paddingHorizontal: spacing.md, borderRadius: radii.pill, backgroundColor: colors.ink },
-  recent: { gap: spacing.sm, paddingHorizontal: spacing.screenH, paddingBottom: spacing.sm },
-  recentItem: { maxWidth: 180, padding: spacing.sm, borderRadius: radii.sm, backgroundColor: colors.surface },
-  recentSelected: { borderWidth: 1, borderColor: colors.ink },
-  notice: { paddingHorizontal: spacing.screenH },
-  messages: { paddingHorizontal: spacing.screenH, paddingBottom: spacing.lg, gap: spacing.md },
+  notice: { paddingHorizontal: spacing.md },
+  messages: { paddingHorizontal: spacing.md, paddingBottom: spacing.lg, gap: spacing.md },
   done: { padding: spacing.md, gap: spacing.sm, backgroundColor: colors.surface, borderTopWidth: 1, borderTopColor: colors.hairline },
 });

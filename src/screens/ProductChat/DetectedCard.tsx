@@ -9,11 +9,13 @@ import { Photo } from './Photo';
  * "Here is what I found": everything the assistant read from the photos in one card. Rows are
  * tappable to correct, colours show the hero photo each one got, and one tap accepts it all.
  */
-export function DetectedCard({ prompt, disabled, onChip, onEdit }: {
+export function DetectedCard({ prompt, disabled, onChip, onEdit, onSplit }: {
   prompt: ProductChatPrompt;
   disabled: boolean;
   onChip: (chip: ProductChatChip) => void;
   onEdit: (field: string) => void;
+  /** Start a separate chat with the photos of other products. */
+  onSplit?: (urls: string[]) => void;
 }) {
   const spec = prompt.detected;
   if (!spec) return null;
@@ -55,8 +57,13 @@ export function DetectedCard({ prompt, disabled, onChip, onEdit }: {
         <View style={styles.note}>
           <AppText variant="meta" color="#5E4306">
             {spec.leftoverCount} photo{spec.leftoverCount === 1 ? '' : 's'} look like a different product and
-            {spec.leftoverCount === 1 ? ' was' : ' were'} left out. Add each product in its own chat.
+            {spec.leftoverCount === 1 ? ' was' : ' were'} left out.
           </AppText>
+          {onSplit && spec.leftoverUrls?.length ? (
+            <PressableScale onPress={() => onSplit(spec.leftoverUrls!)} style={styles.split} accessibilityRole="button">
+              <AppText variant="meta" color={colors.ink}>Start a new chat with {spec.leftoverUrls.length === 1 ? 'it' : 'them'}</AppText>
+            </PressableScale>
+          ) : null}
         </View>
       ) : null}
       {accept ? <PrimaryButton label={accept.label} onPress={() => onChip(accept)} disabled={disabled} /> : null}
@@ -82,5 +89,6 @@ const styles = StyleSheet.create({
   tilePhoto: { width: 88, height: 110, borderRadius: radii.sm },
   tileLabel: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   dot: { width: 10, height: 10, borderRadius: 5, borderWidth: 1, borderColor: colors.hairline },
-  note: { padding: spacing.sm, borderRadius: radii.sm, backgroundColor: '#FFF6E0' },
+  note: { padding: spacing.sm, borderRadius: radii.sm, backgroundColor: '#FFF6E0', gap: spacing.xs },
+  split: { alignSelf: 'flex-start', paddingVertical: spacing.xs, paddingHorizontal: spacing.md, borderRadius: radii.pill, backgroundColor: colors.surface },
 });

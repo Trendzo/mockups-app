@@ -104,12 +104,18 @@ export function Composer(props: Props) {
 }
 
 const styles = StyleSheet.create({
-  composer: { padding: spacing.md, gap: spacing.sm, backgroundColor: colors.surface, borderTopWidth: 1, borderTopColor: colors.hairline },
+  composer: {
+    paddingHorizontal: spacing.md, paddingTop: spacing.sm, paddingBottom: spacing.sm, gap: spacing.sm,
+    backgroundColor: colors.surface, borderTopLeftRadius: radii.sheet, borderTopRightRadius: radii.sheet,
+  },
   row: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.xs },
-  iconButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: radii.pill },
+  iconButton: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: radii.pill },
   iconFilled: { backgroundColor: colors.ink },
   iconDisabled: { opacity: 0.4 },
-  input: { flex: 1, maxHeight: 120, minHeight: 44, padding: spacing.sm, color: colors.ink, borderWidth: 1, borderColor: colors.hairline, borderRadius: radii.sm },
+  input: {
+    flex: 1, maxHeight: 120, minHeight: 40, paddingVertical: 9, paddingHorizontal: spacing.md, fontSize: 15,
+    color: colors.ink, backgroundColor: colors.canvas, borderRadius: 20,
+  },
   photoRow: { gap: spacing.sm },
   photo: { width: 56, height: 72, borderRadius: radii.sm, backgroundColor: colors.hairline },
   remove: { position: 'absolute', top: -6, right: -6, width: 22, height: 22, borderRadius: 11, backgroundColor: colors.ink, alignItems: 'center', justifyContent: 'center' },

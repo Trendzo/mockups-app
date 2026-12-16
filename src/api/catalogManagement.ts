@@ -85,7 +85,11 @@ export type ProductChatPromptKind =
 export type DetectedRow = { key: string; label: string; value: string; ai: boolean; editField: string | null };
 export type DetectedColor = { name: string; hex: string | null; heroUrl: string | null; photoCount: number };
 /** What the assistant read from the photos, for the "here is what I found" card. */
-export type DetectedSpec = { rows: DetectedRow[]; colors: DetectedColor[]; photoCount: number; leftoverCount: number };
+export type DetectedSpec = {
+  rows: DetectedRow[]; colors: DetectedColor[]; photoCount: number; leftoverCount: number;
+  /** Photos of other products, left out of this draft; offered to a new chat. */
+  leftoverUrls?: string[];
+};
 export type GridSpec = {
   colors: Array<{ name: string; hex: string | null }>;
   sizeOptions: string[];
@@ -137,6 +141,8 @@ export type ProductChatSession = {
   prompt?: ProductChatPrompt | null;
   /** Absent on a backend older than the photo-first flow. */
   draft?: ProductChatDraft | null;
+  /** Session list only: the product's name and cover photo. */
+  summary?: { name: string; heroUrl: string | null } | null;
   language?: 'en' | 'hi' | 'hinglish';
 };
 export const listProductChats = () =>

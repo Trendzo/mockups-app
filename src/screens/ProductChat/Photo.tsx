@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Image, StyleSheet, View, type StyleProp, type ImageStyle } from 'react-native';
-import { AppText } from '../../components';
+import { Icon } from '../../components';
 import { colors, radii } from '../../theme/theme';
 
 /**
@@ -23,8 +23,8 @@ export function Photo({ url, style, label = 'Photo' }: {
   const uri = local && !failedLocal ? local : url && !failedRemote ? url : null;
   if (!uri) {
     return (
-      <View style={[styles.placeholder, style as object]} accessibilityLabel={`${label} could not be loaded`}>
-        <AppText variant="meta" color={colors.meta}>No preview</AppText>
+      <View style={[style as object, styles.placeholder]} accessibilityLabel={`${label} could not be loaded`}>
+        <Icon name="image-outline" size={20} color={colors.meta} />
       </View>
     );
   }
@@ -36,5 +36,5 @@ export function Photo({ url, style, label = 'Photo' }: {
 
 const styles = StyleSheet.create({
   image: { backgroundColor: colors.hairline },
-  placeholder: { backgroundColor: colors.hairline, alignItems: 'center', justifyContent: 'center', borderRadius: radii.sm },
+  placeholder: { backgroundColor: '#DADAD7', alignItems: 'center', justifyContent: 'center', borderRadius: radii.sm },
 });

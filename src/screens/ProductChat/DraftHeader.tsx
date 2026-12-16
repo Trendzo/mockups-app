@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { AppText, PressableScale } from '../../components';
+import { AppText, Icon, PressableScale } from '../../components';
 import type { DraftMissing, ProductChatDraft } from '../../api/catalogManagement';
 import { colors, radii, spacing } from '../../theme/theme';
 import { Photo } from './Photo';
@@ -15,13 +15,17 @@ export function priceText(draft: ProductChatDraft): string | null {
   return min === max ? rupees(min) : `${rupees(min)} – ${rupees(max)}`;
 }
 
-/** Completeness as a ring made of a bordered circle and the "4/7" count inside it. */
-function Ring({ done, total }: { done: number; total: number }) {
+/** Honest completeness: a thin bar that fills with each required step, green once everything is in. */
+function Progress({ done, total }: { done: number; total: number }) {
   const complete = total > 0 && done >= total;
+  const pct = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
   return (
-    <View style={[styles.ring, complete && styles.ringDone]} accessibilityRole="progressbar"
-      accessibilityLabel={`${done} of ${total} steps done`} accessibilityValue={{ min: 0, max: total, now: done }}>
-      <AppText variant="meta" color={complete ? colors.accentInk : colors.ink}>{done}/{total}</AppText>
+    <View style={styles.progress} accessibilityRole="progressbar" accessibilityLabel={`${done} of ${total} steps done`}
+      accessibilityValue={{ min: 0, max: total, now: done }}>
+      <View style={styles.track}>
+        <View style={[styles.fill, { width: `${pct}%` }, complete && styles.fillDone]} />
+      </View>
+      <AppText variant="meta" color={complete ? colors.success : colors.meta}>{done}/{total}</AppText>
     </View>
   );
 }
@@ -64,8 +68,9 @@ export function DraftHeader({ draft, blockers, disabled, onMissing, onOpenEditor
           <AppText variant="meta" color={colors.meta} numberOfLines={1}>
             {facts || summary || `${draft.photoCount} photo${draft.photoCount === 1 ? '' : 's'}`}
           </AppText>
+          <Progress done={draft.progress.done} total={draft.progress.total} />
         </View>
-        <Ring done={draft.progress.done} total={draft.progress.total} />
+        <Icon name={open ? 'chevron-up' : 'chevron-down'} size={18} color={colors.meta} />
       </PressableScale>
 
       {open ? (
@@ -133,16 +138,15 @@ export function DraftHeader({ draft, blockers, disabled, onMissing, onOpenEditor
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   wrap: {
-    marginHorizontal: spacing.screenH, marginBottom: spacing.sm, padding: spacing.sm, borderRadius: radii.card,
+    marginHorizontal: spacing.md, marginBottom: spacing.sm, padding: spacing.sm, borderRadius: radii.card,
     backgroundColor: colors.surface, gap: spacing.sm,
   },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  hero: { width: 44, height: 56, borderRadius: radii.sm },
-  ring: {
-    width: 44, height: 44, borderRadius: 22, borderWidth: 3, borderColor: colors.ink,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  ringDone: { backgroundColor: colors.success, borderColor: colors.success },
+  hero: { width: 52, height: 66, borderRadius: radii.sm },
+  progress: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingTop: 4 },
+  track: { flex: 1, height: 4, borderRadius: 2, backgroundColor: colors.hairline, overflow: 'hidden' },
+  fill: { height: 4, borderRadius: 2, backgroundColor: colors.ink },
+  fillDone: { backgroundColor: colors.success },
   body: { gap: spacing.sm, paddingHorizontal: spacing.xs },
   swatches: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   swatch: { width: 72, gap: spacing.xs },

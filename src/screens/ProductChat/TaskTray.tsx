@@ -5,15 +5,15 @@ import type { ProductChatMockupJob } from '../../api/catalogManagement';
 import { colors, radii, spacing } from '../../theme/theme';
 import { Photo } from './Photo';
 
-const clock = (ms: number) => {
+export const clock = (ms: number) => {
   const total = Math.max(0, Math.floor(ms / 1000));
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 };
 
 /** Seconds since the job was created, ticking once a second while it is unfinished. */
-function useElapsed(job: ProductChatMockupJob): number | null {
-  const start = job.createdAt ? Date.parse(job.createdAt) : NaN;
-  const live = job.status === 'queued' || job.status === 'processing';
+export function useElapsed(job: ProductChatMockupJob | null): number | null {
+  const start = job?.createdAt ? Date.parse(job.createdAt) : NaN;
+  const live = job?.status === 'queued' || job?.status === 'processing';
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     if (!live || Number.isNaN(start)) return;
@@ -27,7 +27,9 @@ function useElapsed(job: ProductChatMockupJob): number | null {
  * Background work, kept apart from the conversation: the studio-photo job with its real state.
  * A job nothing is working on says so, and offers a way out, instead of spinning forever.
  */
-export function TaskTray({ job, selected, busy, onToggle, onAdopt, onDiscard, onRetry }: {
+export function TaskTray({ job, selected, busy, onToggle, onAdopt, onDiscard, onRetry, bare = false }: {
+  /** Drop the white card (the caller already sits on a sheet). */
+  bare?: boolean;
   job: ProductChatMockupJob;
   selected: string[];
   busy: 'adopting' | 'discarding' | 'other' | null;
@@ -42,9 +44,9 @@ export function TaskTray({ job, selected, busy, onToggle, onAdopt, onDiscard, on
   const live = job.status === 'queued' || job.status === 'processing';
   const stalled = live && !!job.stalled && !keepWaiting;
   return (
-    <View style={styles.card}>
+    <View style={bare ? styles.bare : styles.card}>
       <View style={styles.titleRow}>
-        <AppText variant="bodyMedium" color={colors.ink}>Studio photos</AppText>
+        <AppText variant="bodyMedium" color={colors.ink}>{bare ? 'Progress' : 'Studio photos'}</AppText>
         {elapsed !== null ? <AppText variant="meta" color={colors.meta}>{clock(elapsed)}</AppText> : null}
       </View>
 
@@ -111,6 +113,7 @@ export function TaskTray({ job, selected, busy, onToggle, onAdopt, onDiscard, on
 
 const styles = StyleSheet.create({
   card: { padding: spacing.md, borderRadius: radii.card, backgroundColor: colors.surface, gap: spacing.sm },
+  bare: { gap: spacing.sm },
   titleRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   progress: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   warn: { padding: spacing.md, borderRadius: radii.sm, backgroundColor: '#FFF6E0', gap: spacing.xs },
