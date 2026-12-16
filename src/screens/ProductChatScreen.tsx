@@ -1,8 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet,
-  TextInput, View,
+  ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View,
 } from 'react-native';
+import { launchCamera } from 'react-native-image-picker';
 import {
   AppText, Banner, PressableScale, PrimaryButton, Screen, ScreenHeader,
 } from '../components';
@@ -10,12 +10,25 @@ import type { ScreenProps } from '../navigation/types';
 import {
   adoptProductChatMockups, createProductChat, discardProductChatMockups,
   generateProductChatMockups, getProductChat, listProductChats, publishProductChat,
-  sendProductChatMessage, type ProductChatSession,
+  sendProductChatMessage, type ProductChatAction, type ProductChatChip, type ProductChatSession,
 } from '../api/catalogManagement';
-import { pickAndUploadImages } from './ProductWizard/pickImages';
 import { errorMessage } from '../api/request';
 import { colors, radii, spacing } from '../theme/theme';
+import { ensureCameraPermission, openAppSettings } from '../utils/permissions';
 import { usePermissions } from '../utils/usePermission';
+import { pickAndUploadImages, uploadLocalImage } from './ProductWizard/pickImages';
+import { BrowseSheet } from './ProductChat/BrowseSheet';
+import { Composer } from './ProductChat/Composer';
+import { MessageList } from './ProductChat/MessageList';
+import { MockupPanel } from './ProductChat/MockupPanel';
+import { ProgressHeader } from './ProductChat/ProgressHeader';
+import { PromptPanel } from './ProductChat/PromptPanel';
+import { ReviewCard } from './ProductChat/ReviewCard';
+import { useVoiceRecorder } from './ProductChat/useVoiceRecorder';
+
+const MAX_PHOTOS = 20;
+
+type Busy = 'loading' | 'sending' | 'uploading' | 'publishing' | 'generating' | 'adopting' | 'discarding' | null;
 
 export function ProductChatScreen({ navigation }: ScreenProps<'ProductChat'>) {
   const scroll = useRef<ScrollView>(null);
@@ -23,13 +36,34 @@ export function ProductChatScreen({ navigation }: ScreenProps<'ProductChat'>) {
   const [session, setSession] = useState<ProductChatSession | null>(null);
   const [text, setText] = useState('');
   const [photos, setPhotos] = useState<string[]>([]);
+  const [pending, setPending] = useState<{ text: string; imageUrls: string[] } | null>(null);
   const [selectedMockups, setSelectedMockups] = useState<string[]>([]);
-  const [mockupOptionsOpen, setMockupOptionsOpen] = useState(false);
-  const [busy, setBusy] = useState<'loading' | 'sending' | 'uploading' | 'publishing' |
-    'generating' | 'adopting' | 'discarding' | null>('loading');
+  const [browse, setBrowse] = useState<'category' | 'brand' | null>(null);
+  const [busy, setBusyState] = useState<Busy>('loading');
+  // A ref mirrors `busy` so an async handler that outlives a render still sees the live value.
+  const busyRef = useRef<Busy>('loading');
+  const setBusy = (next: Busy) => { busyRef.current = next; setBusyState(next); };
+  const sessionRef = useRef<ProductChatSession | null>(null);
+  sessionRef.current = session;
   const [error, setError] = useState<string | null>(null);
   const { can } = usePermissions();
   const canGenerateMockups = can('ai_catalog.generate');
+
+  /** The open chat, creating one first if there is none yet (voice and photos need an id). */
+  const ensureSession = useCallback(async (): Promise<ProductChatSession> => {
+    const current = sessionRef.current;
+    if (current) return current;
+    const created = await createProductChat();
+    sessionRef.current = created;
+    setSession(created);
+    setRecent(items => [created, ...items]);
+    return created;
+  }, []);
+
+  const voice = useVoiceRecorder(
+    async () => (await ensureSession()).id,
+    transcript => setText(current => (current.trim() ? `${current.trim()} ${transcript}` : transcript)),
+  );
 
   useEffect(() => {
     let mounted = true;
@@ -38,7 +72,8 @@ export function ProductChatScreen({ navigation }: ScreenProps<'ProductChat'>) {
         const sessions = await listProductChats();
         if (!mounted) return;
         setRecent(sessions);
-        if (sessions[0]) setSession(await getProductChat(sessions[0].id));
+        // Reopen the latest chat, or start the first one so the opening question is on screen.
+        setSession(sessions[0] ? await getProductChat(sessions[0].id) : await createProductChat());
       } catch (e) {
         if (mounted) setError(errorMessage(e));
       } finally {
@@ -63,13 +98,13 @@ export function ProductChatScreen({ navigation }: ScreenProps<'ProductChat'>) {
 
   useEffect(() => {
     const job = session?.mockupJob;
-    if (job?.status === 'ready') setSelectedMockups(job.outputUrls);
-    else setSelectedMockups([]);
-    if (job) setMockupOptionsOpen(false);
+    setSelectedMockups(job?.status === 'ready' ? job.outputUrls : []);
   }, [session?.mockupJob]);
 
+  const published = !!session?.isPublished;
+
   const start = async () => {
-    if (busy) return;
+    if (busyRef.current) return;
     setBusy('loading');
     setError(null);
     try {
@@ -78,7 +113,6 @@ export function ProductChatScreen({ navigation }: ScreenProps<'ProductChat'>) {
       setRecent(items => [next, ...items]);
       setText('');
       setPhotos([]);
-      setMockupOptionsOpen(false);
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -87,48 +121,96 @@ export function ProductChatScreen({ navigation }: ScreenProps<'ProductChat'>) {
   };
 
   const open = async (id: string) => {
-    if (busy) return;
+    if (busyRef.current) return;
     setBusy('loading');
     setError(null);
-    try { setSession(await getProductChat(id)); setMockupOptionsOpen(false); }
+    try { setSession(await getProductChat(id)); }
     catch (e) { setError(errorMessage(e)); }
     finally { setBusy(null); }
   };
 
-  const attach = async () => {
-    if (busy || photos.length >= 20 || session?.isPublished) return;
-    setBusy('uploading');
-    setError(null);
-    try {
-      const uploaded = await pickAndUploadImages(20 - photos.length);
-      setPhotos(current => [...current, ...uploaded].slice(0, 20));
-    } catch (e) { setError(`Photo upload failed: ${errorMessage(e)}`); }
-    finally { setBusy(null); }
-  };
-
-  const send = async () => {
-    if ((!text.trim() && photos.length === 0) || busy || session?.isPublished) return;
+  /**
+   * One conversational turn. Typed text and staged photos go together; a chip tap sends only its
+   * action (the server applies it without the model), and leaves anything typed alone.
+   */
+  const turn = async (args: { text: string; action?: ProductChatAction; imageUrls?: string[] }) => {
+    if (busyRef.current || published) return;
+    const imageUrls = args.imageUrls ?? (args.action ? [] : photos);
+    const message = args.text.trim();
+    if (!message && !imageUrls.length && !args.action) return;
     setBusy('sending');
     setError(null);
+    setPending({
+      text: message || (imageUrls.length ? `Added ${imageUrls.length} photo${imageUrls.length === 1 ? '' : 's'}` : ''),
+      imageUrls,
+    });
     try {
-      const active = session ?? await createProductChat();
-      if (!session) {
-        setSession(active);
-        setRecent(items => [active, ...items]);
-      }
-      const next = await sendProductChatMessage(active.id, { text: text.trim(), imageUrls: photos });
+      const active = await ensureSession();
+      const next = await sendProductChatMessage(active.id, {
+        text: message, imageUrls, ...(args.action ? { action: args.action } : {}),
+      });
       setSession(next);
       setRecent(items => [next, ...items.filter(item => item.id !== next.id)]);
       if (next.lastTurnSucceeded !== false) {
-        setText('');
-        setPhotos([]);
+        if (!args.action) { setText(''); setPhotos([]); }
+        else if (args.imageUrls) setPhotos([]);
       }
-    } catch (e) { setError(errorMessage(e)); }
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setPending(null);
+      setBusy(null);
+    }
+  };
+
+  /** Upload photos from `pick`; on the photos question they are sent straight away, otherwise staged. */
+  const addPhotos = async (pick: (room: number) => Promise<string[]>) => {
+    if (busyRef.current || published) return;
+    const room = MAX_PHOTOS - photos.length;
+    if (room <= 0) { setError(`You can add up to ${MAX_PHOTOS} photos.`); return; }
+    setBusy('uploading');
+    setError(null);
+    let uploaded: string[] = [];
+    try { uploaded = await pick(room); }
+    catch (e) { setError(`Photo upload failed: ${errorMessage(e)}`); }
     finally { setBusy(null); }
+    if (!uploaded.length) return;
+    const current = sessionRef.current;
+    if (!current || current.prompt?.kind === 'photos') await turn({ text: '', imageUrls: uploaded });
+    else setPhotos(items => [...items, ...uploaded].slice(0, MAX_PHOTOS));
+  };
+
+  const fromGallery = () => addPhotos(room => pickAndUploadImages(room));
+
+  const fromCamera = () => addPhotos(async () => {
+    const access = await ensureCameraPermission();
+    if (access !== 'granted') {
+      if (access === 'blocked') openAppSettings();
+      throw new Error(access === 'blocked'
+        ? 'Camera access is turned off for this app. Allow it in Settings to take photos.'
+        : 'Camera permission is needed to take a photo.');
+    }
+    const shot = await launchCamera({ mediaType: 'photo', quality: 0.9, saveToPhotos: false });
+    if (shot.didCancel) return [];
+    if (shot.errorCode) throw new Error(shot.errorMessage ?? 'The camera could not take a photo');
+    const uri = shot.assets?.[0]?.uri;
+    return uri ? [await uploadLocalImage(uri)] : [];
+  });
+
+  const tapChip = (chip: ProductChatChip) => turn({ text: chip.label, action: chip.action });
+  const skip = () => {
+    const field = session?.prompt?.field;
+    if (field) void turn({ text: 'Skip', action: { type: 'skip', field } });
+  };
+  const skipAll = () => turn({ text: 'Skip all, review now', action: { type: 'skip_all' } });
+  const pickFromBrowse = (id: string, label: string) => {
+    const field = session?.prompt?.field;
+    setBrowse(null);
+    if (field) void turn({ text: label, action: { type: 'answer', field, value: id } });
   };
 
   const publish = async () => {
-    if (!session || busy) return;
+    if (!session || busyRef.current) return;
     setBusy('publishing');
     setError(null);
     try { setSession(await publishProductChat(session.id)); }
@@ -138,33 +220,20 @@ export function ProductChatScreen({ navigation }: ScreenProps<'ProductChat'>) {
     } finally { setBusy(null); }
   };
 
-  const refresh = async () => {
-    if (!session || busy) return;
-    await open(session.id);
-  };
+  const refresh = async () => { if (session) await open(session.id); };
 
   const generate = (mode: 'without_model' | 'with_model', modelGender?: 'her' | 'him') => {
-    if (!session || busy || session.mockupJob) return;
+    if (!session || busyRef.current || session.mockupJob) return;
     setBusy('generating');
     setError(null);
     generateProductChatMockups(session.id, { mode, ...(modelGender && { modelGender }) })
-      .then(next => { setSession(next); setMockupOptionsOpen(false); })
+      .then(next => setSession(next))
       .catch(e => setError(errorMessage(e)))
       .finally(() => setBusy(null));
   };
 
-  const chooseMockupMode = () => {
-    if (!session?.listingId || busy || session.isPublished) return;
-    if (photos.length || session.readiness?.publishIssues.some(issue => issue.code === 'gallery_required')) {
-      setError('Send a product photo in the chat before generating mockups.');
-      return;
-    }
-    setError(null);
-    setMockupOptionsOpen(true);
-  };
-
   const adoptMockups = async () => {
-    if (!session || busy || !selectedMockups.length) return;
+    if (!session || busyRef.current || !selectedMockups.length) return;
     setBusy('adopting');
     setError(null);
     try { setSession(await adoptProductChatMockups(session.id, selectedMockups)); }
@@ -173,7 +242,7 @@ export function ProductChatScreen({ navigation }: ScreenProps<'ProductChat'>) {
   };
 
   const discardMockups = async () => {
-    if (!session || busy) return;
+    if (!session || busyRef.current) return;
     setBusy('discarding');
     setError(null);
     try { setSession(await discardProductChatMockups(session.id)); }
@@ -181,17 +250,22 @@ export function ProductChatScreen({ navigation }: ScreenProps<'ProductChat'>) {
     finally { setBusy(null); }
   };
 
-  const toggleMockup = (url: string) => {
-    setSelectedMockups(current => current.includes(url)
-      ? current.filter(item => item !== url) : [...current, url]);
-  };
+  const toggleMockup = (url: string) => setSelectedMockups(current =>
+    current.includes(url) ? current.filter(item => item !== url) : [...current, url]);
+
+  const prompt = session?.prompt ?? null;
+  const placeholder = !voice.available ? 'Type your answer…'
+    : prompt?.kind === 'number' ? 'Type a number, or tap the mic'
+      : 'Type your answer, or tap the mic';
+  const lastIsAssistant = session?.messages.at(-1)?.role === 'assistant';
 
   return (
     <Screen edges={['top']}>
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View style={styles.header}>
           <ScreenHeader overline="Products · Beta" title="Chatbot" onBack={() => navigation.goBack()} />
-          <PressableScale onPress={start} style={styles.newButton}>
+          <PressableScale onPress={start} style={styles.newButton} accessibilityRole="button"
+            accessibilityLabel="Start a new product">
             <AppText variant="bodyMedium" color={colors.ink}>New product</AppText>
           </PressableScale>
         </View>
@@ -199,7 +273,8 @@ export function ProductChatScreen({ navigation }: ScreenProps<'ProductChat'>) {
         {recent.length > 1 ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.recent}>
             {recent.map(item => (
-              <PressableScale key={item.id} onPress={() => open(item.id)} style={[styles.recentItem, item.id === session?.id && styles.recentSelected]}>
+              <PressableScale key={item.id} onPress={() => open(item.id)}
+                style={[styles.recentItem, item.id === session?.id && styles.recentSelected]}>
                 <AppText variant="meta" color={colors.ink} numberOfLines={1}>
                   {item.messages.find(m => m.role === 'user')?.text || 'New product'}
                 </AppText>
@@ -208,123 +283,50 @@ export function ProductChatScreen({ navigation }: ScreenProps<'ProductChat'>) {
           </ScrollView>
         ) : null}
 
+        {prompt && !published ? <ProgressHeader prompt={prompt} /> : null}
         {error ? <View style={styles.notice}><Banner tone="danger" title="Couldn't complete that action" message={error} /></View> : null}
 
         <ScrollView ref={scroll} style={styles.flex} contentContainerStyle={styles.messages}
+          keyboardShouldPersistTaps="handled"
           onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: true })}>
           {busy === 'loading' ? <ActivityIndicator color={colors.ink} /> : null}
-          {!session?.messages.length ? (
-            <View style={styles.intro}>
-              <AppText variant="cardTitle" color={colors.ink}>Tell me about your product</AppText>
-              <AppText variant="body" color={colors.meta}>
-                Send all the details at once, or add them a little at a time. Attach photos here. Your progress is saved as a draft; publishing always needs your confirmation.
-              </AppText>
-            </View>
+          {session ? (
+            <MessageList messages={session.messages} pending={pending} thinking={busy === 'sending'} />
           ) : null}
-          {session?.messages.map((message, index) => (
-            <View key={`${message.at}-${index}`} style={[styles.bubble, message.role === 'user' ? styles.mine : styles.bot]}>
-              <AppText variant="meta" color={message.role === 'user' ? colors.accentSub : colors.meta}>
-                {message.role === 'user' ? 'You' : 'Product assistant'}
-              </AppText>
-              <AppText variant="body" color={message.role === 'user' ? colors.accentInk : colors.ink}>
-                {message.text}
-              </AppText>
-            </View>
-          ))}
-          {busy === 'sending' ? <ActivityIndicator color={colors.ink} /> : null}
+          {prompt && !published && lastIsAssistant && !pending ? (
+            <PromptPanel prompt={prompt} disabled={!!busy} onChip={tapChip} onBrowse={setBrowse}
+              onSkip={skip} onSkipAll={skipAll} onGallery={fromGallery} onCamera={fromCamera} />
+          ) : null}
           {session?.mockupJob ? (
-            <View style={styles.checklist}>
-              <AppText variant="bodyMedium" color={colors.ink}>Generated mockups</AppText>
-              {session.mockupJob.status === 'queued' || session.mockupJob.status === 'processing' ? (
-                <View style={styles.jobProgress}>
-                  <ActivityIndicator color={colors.ink} />
-                  <AppText variant="body" color={colors.meta}>
-                    {session.mockupJob.status === 'queued' ? 'Waiting to start. You can keep chatting.' : 'Generating images. You can keep chatting.'}
-                  </AppText>
-                </View>
-              ) : null}
-              {session.mockupJob.status === 'failed' ? (
-                <Banner tone="danger" title="Mockups could not be generated"
-                  message="Your product draft is safe. Discard this attempt and try again." />
-              ) : null}
-              {session.mockupJob.status === 'ready' ? (
-                <>
-                  <AppText variant="body" color={colors.meta}>Choose the images you want to add to your product.</AppText>
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.mockupRow}>
-                    {session.mockupJob.outputUrls.map(url => (
-                      <PressableScale key={url} onPress={() => toggleMockup(url)}
-                        style={[styles.mockupTile, selectedMockups.includes(url) && styles.mockupSelected]}>
-                        <Image source={{ uri: url }} style={styles.mockupImage} resizeMode="cover" />
-                        <AppText variant="meta" color={colors.ink}>
-                          {selectedMockups.includes(url) ? 'Selected' : 'Tap to select'}
-                        </AppText>
-                      </PressableScale>
-                    ))}
-                  </ScrollView>
-                  <PrimaryButton label={`Add ${selectedMockups.length} selected photo${selectedMockups.length === 1 ? '' : 's'}`}
-                    onPress={adoptMockups} disabled={!selectedMockups.length || !!busy} loading={busy === 'adopting'} />
-                </>
-              ) : null}
-              {session.mockupJob.status !== 'processing' ? (
-                <PrimaryButton label={session.mockupJob.status === 'queued' ? 'Cancel generation' : 'Discard mockups'}
-                  tone="ghost" onPress={discardMockups} loading={busy === 'discarding'} />
-              ) : null}
-            </View>
+            <MockupPanel job={session.mockupJob} selected={selectedMockups}
+              busy={busy === 'adopting' || busy === 'discarding' ? busy : busy ? 'other' : null}
+              onToggle={toggleMockup} onAdopt={adoptMockups} onDiscard={discardMockups} />
           ) : null}
-          {session?.readiness && session.listingId ? (
-            <View style={styles.checklist}>
-              <AppText variant="bodyMedium" color={colors.ink}>
-                {session.readiness.canPublish ? 'Ready for your review' : 'Still needed to go live'}
-              </AppText>
-              {session.readiness.publishIssues.map(issue => (
-                <AppText key={issue.code} variant="body" color={colors.meta}>• {issue.message}</AppText>
-              ))}
-              <PressableScale onPress={refresh} style={styles.refresh}>
-                <AppText variant="meta" color={colors.ink}>Refresh checklist</AppText>
-              </PressableScale>
-              <PrimaryButton label="Open product" tone="ghost" onPress={() => navigation.navigate('ProductDetail', { id: session.listingId! })} />
-              {canGenerateMockups && !session.mockupJob && !session.isPublished ? (
-                mockupOptionsOpen ? <View style={styles.mockupOptions}>
-                  <AppText variant="bodyMedium" color={colors.ink}>Choose a mockup style</AppText>
-                  <AppText variant="body" color={colors.meta}>Uses the first product photo as the reference.</AppText>
-                  <PrimaryButton label="Product shots" tone="surface" onPress={() => generate('without_model')}
-                    disabled={!!busy} />
-                  <PrimaryButton label="On her model" tone="surface" onPress={() => generate('with_model', 'her')}
-                    disabled={!!busy} />
-                  <PrimaryButton label="On him model" tone="surface" onPress={() => generate('with_model', 'him')}
-                    disabled={!!busy} />
-                  <PrimaryButton label="Cancel" tone="ghost" onPress={() => setMockupOptionsOpen(false)} />
-                </View> : <PrimaryButton label="Generate mockups" tone="surface" onPress={chooseMockupMode}
-                  loading={busy === 'generating'} disabled={!!busy} />
-              ) : null}
-              {session.readiness.canPublish && !session.isPublished ? (
-                <PrimaryButton label="Publish product" onPress={publish} loading={busy === 'publishing'} />
-              ) : null}
-            </View>
+          {session ? (
+            <ReviewCard session={session} canGenerateMockups={canGenerateMockups}
+              busy={busy === 'publishing' || busy === 'generating' ? busy : busy ? 'other' : null}
+              onRefresh={refresh}
+              onOpenProduct={() => session.listingId && navigation.navigate('ProductDetail', { id: session.listingId })}
+              onGenerate={generate} onPublish={publish} />
           ) : null}
         </ScrollView>
 
-        {session?.isPublished ? (
-          <View style={styles.composer}><AppText variant="bodyMedium" color={colors.success}>This product is live. Open it above to edit.</AppText></View>
-        ) : <View style={styles.composer}>
-          {photos.length ? (
-            <View style={styles.photoRow}>
-              <AppText variant="meta" color={colors.meta}>{photos.length} photo{photos.length === 1 ? '' : 's'} ready to send</AppText>
-              <PressableScale onPress={() => setPhotos([])}><AppText variant="meta" color={colors.ink}>Remove</AppText></PressableScale>
-            </View>
-          ) : null}
-          <View style={styles.composeRow}>
-            <PressableScale onPress={attach} style={styles.attach}>
-              <AppText variant="bodyMedium" color={colors.ink}>{busy === 'uploading' ? '…' : '+ Photo'}</AppText>
-            </PressableScale>
-            <TextInput value={text} onChangeText={setText} multiline placeholder="Describe your product…"
-              placeholderTextColor={colors.meta} style={styles.input} editable={!busy} />
-            <PressableScale onPress={send} style={styles.send}>
-              <AppText variant="bodyMedium" color={colors.accentInk}>Send</AppText>
-            </PressableScale>
+        {published ? (
+          <View style={styles.done}>
+            <AppText variant="bodyMedium" color={colors.success}>This product is live.</AppText>
+            <PrimaryButton label="Add another product" onPress={start} loading={busy === 'loading'} />
           </View>
-        </View>}
+        ) : (
+          <Composer text={text} onText={setText} photos={photos}
+            onRemovePhoto={url => setPhotos(items => items.filter(item => item !== url))}
+            busy={!!busy} uploading={busy === 'uploading'} placeholder={placeholder}
+            onGallery={fromGallery} onCamera={fromCamera} onSend={() => turn({ text })}
+            voice={{ state: voice.state, available: voice.available, start: () => { void voice.start(); },
+              stop: () => { void voice.stop(); }, cancel: () => { void voice.cancel(); } }}
+            onOpenSettings={openAppSettings} />
+        )}
       </KeyboardAvoidingView>
+      <BrowseSheet kind={browse} onClose={() => setBrowse(null)} onPick={pickFromBrowse} />
     </Screen>
   );
 }
@@ -338,23 +340,5 @@ const styles = StyleSheet.create({
   recentSelected: { borderWidth: 1, borderColor: colors.ink },
   notice: { paddingHorizontal: spacing.screenH },
   messages: { paddingHorizontal: spacing.screenH, paddingBottom: spacing.lg, gap: spacing.md },
-  intro: { padding: spacing.lg, borderRadius: radii.card, backgroundColor: colors.surface, gap: spacing.sm },
-  bubble: { padding: spacing.md, borderRadius: radii.card, gap: spacing.xs, maxWidth: '88%' },
-  mine: { alignSelf: 'flex-end', backgroundColor: colors.ink },
-  bot: { alignSelf: 'flex-start', backgroundColor: colors.surface },
-  checklist: { padding: spacing.md, borderRadius: radii.card, backgroundColor: colors.surface, gap: spacing.sm },
-  jobProgress: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  mockupRow: { gap: spacing.sm, paddingVertical: spacing.xs },
-  mockupTile: { width: 112, padding: spacing.xs, borderRadius: radii.sm, borderWidth: 2,
-    borderColor: colors.hairline, gap: spacing.xs },
-  mockupSelected: { borderColor: colors.ink },
-  mockupImage: { width: 100, height: 132, borderRadius: radii.sm },
-  mockupOptions: { gap: spacing.sm },
-  refresh: { alignSelf: 'flex-start', paddingVertical: spacing.sm },
-  composer: { padding: spacing.md, gap: spacing.sm, backgroundColor: colors.surface, borderTopWidth: 1, borderTopColor: colors.hairline },
-  composeRow: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.sm },
-  photoRow: { flexDirection: 'row', justifyContent: 'space-between' },
-  attach: { padding: spacing.sm },
-  input: { flex: 1, maxHeight: 120, minHeight: 42, padding: spacing.sm, color: colors.ink, borderWidth: 1, borderColor: colors.hairline, borderRadius: radii.sm },
-  send: { padding: spacing.sm, borderRadius: radii.sm, backgroundColor: colors.ink },
+  done: { padding: spacing.md, gap: spacing.sm, backgroundColor: colors.surface, borderTopWidth: 1, borderTopColor: colors.hairline },
 });

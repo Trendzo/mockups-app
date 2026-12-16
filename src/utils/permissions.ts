@@ -42,6 +42,20 @@ export async function ensurePhotoAddPermission(): Promise<PermissionOutcome> {
   return 'denied';
 }
 
+/**
+ * Microphone permission for product-chat voice notes (Android). Asks only when the user taps the
+ * mic; "blocked" means Android will no longer show the dialog, so the UI offers Open Settings.
+ */
+export async function ensureMicrophonePermission(): Promise<PermissionOutcome> {
+  if (Platform.OS !== 'android') return 'denied'; // voice input is Android-only for now
+  const perm = PermissionsAndroid.PERMISSIONS.RECORD_AUDIO;
+  if (await PermissionsAndroid.check(perm)) return 'granted';
+  const result = await PermissionsAndroid.request(perm);
+  if (result === PermissionsAndroid.RESULTS.GRANTED) return 'granted';
+  if (result === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN) return 'blocked';
+  return 'denied';
+}
+
 export function openAppSettings() {
   Linking.openSettings().catch(() => {});
 }

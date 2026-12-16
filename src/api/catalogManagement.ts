@@ -1,4 +1,4 @@
-import { http, unwrapEnvelope } from './client';
+import { http, postMultipart, unwrapEnvelope } from './client';
 import { normalizeAuthError } from './auth';
 import {
   AdjustStockInput,
@@ -54,7 +54,7 @@ export type ProductReadiness = {
 export const getProductReadiness = (id: string) =>
   req<ProductReadiness>(() => http.get(`/retailer/listings/${id}/readiness`));
 
-export type ProductChatMessage = { role: 'user' | 'assistant'; text: string; at: string };
+export type ProductChatMessage = { role: 'user' | 'assistant'; text: string; at: string; imageUrls?: string[] };
 export type ProductChatMockupJob = {
   id: string;
   status: 'queued' | 'processing' | 'ready' | 'failed' | 'cancelled' | 'dismissed';
@@ -62,6 +62,27 @@ export type ProductChatMockupJob = {
   outputUrls: string[];
   referenceImageUrls: string[];
   errorMessage: string | null;
+};
+
+/** A tap on a suggestion chip. The server checks it against the current step and applies it directly. */
+export type ProductChatAction =
+  | { type: 'answer'; field: string; value: string | number }
+  | { type: 'skip'; field: string }
+  | { type: 'skip_all' }
+  | { type: 'edit'; field: string };
+export type ProductChatChip = { id: string; label: string; action: ProductChatAction };
+export type ProductChatPromptKind = 'photos' | 'choice' | 'text' | 'number' | 'list' | 'confirm' | 'review';
+/** The single next question the assistant is asking, with its chips. Recomputed by the server each turn. */
+export type ProductChatPrompt = {
+  field: string;
+  kind: ProductChatPromptKind;
+  chips: ProductChatChip[];
+  /** Open the searchable full list for this catalogue. */
+  browse: 'category' | 'brand' | null;
+  allowSkip: boolean;
+  canSkipAll: boolean;
+  progress: { done: number; total: number };
+  hint: string | null;
 };
 export type ProductChatSession = {
   id: string;
@@ -71,6 +92,9 @@ export type ProductChatSession = {
   lastTurnSucceeded: boolean | null;
   readiness: ProductReadiness | null;
   mockupJob: ProductChatMockupJob | null;
+  /** Absent on a backend older than the guided flow; the screen then behaves like a plain chat. */
+  prompt?: ProductChatPrompt | null;
+  language?: 'en' | 'hi' | 'hinglish';
 };
 export const listProductChats = () =>
   req<ProductChatSession[]>(() => http.get('/retailer/product-chat/sessions'));
@@ -78,10 +102,21 @@ export const createProductChat = () =>
   req<ProductChatSession>(() => http.post('/retailer/product-chat/sessions'));
 export const getProductChat = (id: string) =>
   req<ProductChatSession>(() => http.get(`/retailer/product-chat/sessions/${id}`));
-export const sendProductChatMessage = (id: string, body: { text: string; imageUrls: string[] }) =>
-  req<ProductChatSession>(() => http.post(`/retailer/product-chat/sessions/${id}/messages`, body));
+export const sendProductChatMessage = (id: string, body: {
+  text: string; imageUrls: string[]; action?: ProductChatAction;
+}) => req<ProductChatSession>(() => http.post(`/retailer/product-chat/sessions/${id}/messages`, body));
 export const publishProductChat = (id: string) =>
   req<ProductChatSession>(() => http.post(`/retailer/product-chat/sessions/${id}/publish`));
+
+/** What the voice endpoint returns: an EDITABLE transcript. Nothing is saved to the draft by this call. */
+export type VoiceTranscript = { text: string; language: 'en' | 'hi' | 'hinglish' | 'other' };
+/** Upload a recorded voice note (AAC) for transcription. The server does not keep the audio. */
+export const transcribeProductChat = (id: string, clip: { uri: string; mime?: string }) => {
+  const form = new FormData();
+  form.append('file', { uri: clip.uri, name: 'voice.aac', type: clip.mime ?? 'audio/aac' } as unknown as Blob);
+  return req<VoiceTranscript>(() => postMultipart(`/retailer/product-chat/sessions/${id}/transcribe`, form, { timeout: 60000 })
+    .then(data => ({ data })));
+};
 export const generateProductChatMockups = (id: string, body: {
   mode: 'without_model' | 'with_model'; modelGender?: 'her' | 'him'; sourceImageUrl?: string;
 }) => req<ProductChatSession>(() => http.post(`/retailer/product-chat/sessions/${id}/mockups`, body));
