@@ -18,7 +18,7 @@ import {
   pickAndUploadWithPreviews, uploadLocalWithPreview, type UploadedPhoto,
 } from './ProductWizard/pickImages';
 import { BrowseSheet } from './ProductChat/BrowseSheet';
-import { Composer } from './ProductChat/Composer';
+import { Composer, useBottomSpace } from './ProductChat/Composer';
 import { MessageList } from './ProductChat/MessageList';
 import { ChatHeader } from './ProductChat/ChatHeader';
 import { DetectedCard } from './ProductChat/DetectedCard';
@@ -313,6 +313,7 @@ export function ProductChatScreen({ navigation }: ScreenProps<'ProductChat'>) {
   const prompt = session?.prompt ?? null;
   const placeholder = prompt?.hint ?? (!voice.available ? 'Type your answer…' : 'Type or tap the mic');
   const lastIsAssistant = session?.messages.at(-1)?.role === 'assistant';
+  const bottomSpace = useBottomSpace();
   const draft = session?.draft ?? null;
   // The draft card below carries the product's name; the header stays short so its buttons have room.
   const headerTitle = 'Add a product';
@@ -367,7 +368,7 @@ export function ProductChatScreen({ navigation }: ScreenProps<'ProductChat'>) {
         ) : null}
 
         {published ? (
-          <View style={styles.done}>
+          <View style={[styles.done, { paddingBottom: bottomSpace }]}>
             <AppText variant="bodyMedium" color={colors.success}>This product is live.</AppText>
             <PrimaryButton label="Add another product" onPress={start} loading={busy === 'loading'} />
           </View>

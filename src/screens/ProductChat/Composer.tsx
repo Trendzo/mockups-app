@@ -1,7 +1,9 @@
 import React from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { AppText, Banner, Icon, PressableScale } from '../../components';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, radii, spacing } from '../../theme/theme';
+import { useKeyboardHeight } from '../../utils/useKeyboardHeight';
 import { formatElapsed, MAX_VOICE_MS, type VoiceState } from './voiceController';
 import { Photo } from './Photo';
 
@@ -37,14 +39,25 @@ function IconButton({ name, label, onPress, disabled, filled }: {
  * Where the retailer types, attaches photos, or records a voice note. A transcript is placed
  * in the text box for editing and is never sent on its own.
  */
+/**
+ * Space under the bottom-most control: the gesture/nav bar when the keyboard is closed (the activity
+ * runs edge-to-edge), nothing extra while it is open (the keyboard already sits above that bar).
+ */
+export function useBottomSpace(): number {
+  const insets = useSafeAreaInsets();
+  const keyboard = useKeyboardHeight();
+  return (keyboard > 0 ? 0 : insets.bottom) + spacing.md;
+}
+
 export function Composer(props: Props) {
+  const bottom = useBottomSpace();
   const { voice } = props;
   const recording = voice.state.phase === 'recording';
   const working = voice.state.phase === 'requesting' || voice.state.phase === 'transcribing';
   const canSend = !props.busy && !working && (props.text.trim().length > 0 || props.photos.length > 0);
 
   return (
-    <View style={styles.composer}>
+    <View style={[styles.composer, { paddingBottom: bottom }]}>
       {voice.state.error ? (
         <Banner tone="warning" title="Voice message" message={voice.state.error}
           {...(voice.state.blocked ? { actionLabel: 'Open settings', onAction: props.onOpenSettings } : {})} />
@@ -105,7 +118,7 @@ export function Composer(props: Props) {
 
 const styles = StyleSheet.create({
   composer: {
-    paddingHorizontal: spacing.md, paddingTop: spacing.sm, paddingBottom: spacing.sm, gap: spacing.sm,
+    paddingHorizontal: spacing.md, paddingTop: spacing.md, gap: spacing.sm,
     backgroundColor: colors.surface, borderTopLeftRadius: radii.sheet, borderTopRightRadius: radii.sheet,
   },
   row: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.xs },
