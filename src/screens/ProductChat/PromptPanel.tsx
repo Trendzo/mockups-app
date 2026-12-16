@@ -11,6 +11,8 @@ type Props = {
   onBrowse: (kind: 'category' | 'brand') => void;
   onSkip: () => void;
   onSkipAll: () => void;
+  /** Offered while the draft has no photos yet, so details can come first and photos whenever. */
+  onAddPhotos?: () => void;
 };
 
 /**
@@ -18,13 +20,14 @@ type Props = {
  * conversation around. A tap is sent as an action: the server applies it directly, so it is
  * instant and can never be misheard.
  */
-export function PromptPanel({ prompt, disabled, onChip, onBrowse, onSkip, onSkipAll }: Props) {
-  const any = prompt.chips.length > 0 || !!prompt.browse || prompt.allowSkip;
+export function PromptPanel({ prompt, disabled, onChip, onBrowse, onSkip, onSkipAll, onAddPhotos }: Props) {
+  const any = prompt.chips.length > 0 || !!prompt.browse || prompt.allowSkip || !!onAddPhotos;
   if (!any) return null;
   return (
     <View style={disabled ? styles.disabled : undefined} pointerEvents={disabled ? 'none' : 'auto'}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.row}>
+        {onAddPhotos ? <Chip label="Add photos" onPress={onAddPhotos} /> : null}
         {prompt.chips.map(chip => <Chip key={chip.id} label={chip.label} onPress={() => onChip(chip)} />)}
         {prompt.browse ? (
           <Chip label={prompt.browse === 'category' ? 'Browse all categories' : 'Browse all brands'}

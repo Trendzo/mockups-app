@@ -10,17 +10,17 @@ export function EmptyState({ disabled, onCamera, onGallery }: {
   return (
     <View style={styles.card}>
       <View style={styles.badge}><Icon name="camera-outline" size={30} color={colors.ink} /></View>
-      <AppText variant="cardTitle" color={colors.ink} style={styles.center}>Start with photos</AppText>
+      <AppText variant="cardTitle" color={colors.ink} style={styles.center}>Add your product</AppText>
       <AppText variant="body" color={colors.meta} style={styles.center}>
-        Add every photo of one product: different angles, or the same item in other colours. I will fill in the
-        name, category and colours for you.
+        Send photos, or just tell me about it, in any order. I read what I can from the photos and ask only
+        for what is missing.
       </AppText>
       <View style={styles.buttons}>
         <PrimaryButton label="Take a photo" onPress={onCamera} disabled={disabled} />
         <PrimaryButton label="Choose from gallery" tone="surface" onPress={onGallery} disabled={disabled} style={styles.outlined} />
       </View>
       <View style={styles.steps}>
-        {['Photos in', 'Check what I found', 'Sizes, price, stock', 'Publish'].map((step, index) => (
+        {['Photos or details', 'I fill the rest', 'Sizes, price, stock', 'Publish'].map((step, index) => (
           <View key={step} style={styles.step}>
             <View style={styles.stepDot}><AppText variant="meta" color={colors.accentInk}>{index + 1}</AppText></View>
             <AppText variant="meta" color={colors.meta} numberOfLines={2}>{step}</AppText>

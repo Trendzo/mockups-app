@@ -334,7 +334,7 @@ export function ProductChatScreen({ navigation }: ScreenProps<'ProductChat'>) {
           showStudio={showStudio} onBack={() => navigation.goBack()} onStudio={() => setStudioOpen(true)}
           onProducts={showProducts} />
 
-        {draft && draft.photoCount > 0 && !published ? (
+        {draft && !published ? (
           <DraftHeader draft={draft} blockers={blockers} disabled={!!busy} onMissing={fixMissing}
             onOpenEditor={() => session?.listingId && navigation.navigate('ProductDetail', { id: session.listingId })} />
         ) : null}
@@ -364,7 +364,7 @@ export function ProductChatScreen({ navigation }: ScreenProps<'ProductChat'>) {
         {showPrompt && prompt.kind !== 'detected' && prompt.kind !== 'photos'
           && !(prompt.kind === 'variantGrid' && prompt.grid) ? (
           <PromptPanel prompt={prompt} disabled={!!busy} onChip={tapChip} onBrowse={setBrowse}
-            onSkip={skip} onSkipAll={skipAll} />
+            onSkip={skip} onSkipAll={skipAll} {...(draft && draft.photoCount === 0 ? { onAddPhotos: fromGallery } : {})} />
         ) : null}
 
         {published ? (
