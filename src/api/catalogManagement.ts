@@ -62,6 +62,10 @@ export type ProductChatMockupJob = {
   outputUrls: string[];
   referenceImageUrls: string[];
   errorMessage: string | null;
+  /** Absent on an older backend. */
+  createdAt?: string;
+  /** True when nothing is working on the job any more (queued too long, or no worker). */
+  stalled?: boolean;
 };
 
 /** A tap on a suggestion chip. The server checks it against the current step and applies it directly. */
@@ -69,9 +73,44 @@ export type ProductChatAction =
   | { type: 'answer'; field: string; value: string | number }
   | { type: 'skip'; field: string }
   | { type: 'skip_all' }
-  | { type: 'edit'; field: string };
+  | { type: 'edit'; field: string }
+  /** Sizes, price and stock for every colour, in one go. `stock` is one number for all, or per colour per size. */
+  | {
+    type: 'grid'; sizes: string[]; priceRupees: number; mrpRupees?: number;
+    stock: number | Record<string, Record<string, number>>;
+  };
 export type ProductChatChip = { id: string; label: string; action: ProductChatAction };
-export type ProductChatPromptKind = 'photos' | 'choice' | 'text' | 'number' | 'list' | 'confirm' | 'review';
+export type ProductChatPromptKind =
+  | 'photos' | 'choice' | 'text' | 'number' | 'list' | 'confirm' | 'review' | 'detected' | 'variantGrid';
+export type DetectedRow = { key: string; label: string; value: string; ai: boolean; editField: string | null };
+export type DetectedColor = { name: string; hex: string | null; heroUrl: string | null; photoCount: number };
+/** What the assistant read from the photos, for the "here is what I found" card. */
+export type DetectedSpec = { rows: DetectedRow[]; colors: DetectedColor[]; photoCount: number; leftoverCount: number };
+export type GridSpec = {
+  colors: Array<{ name: string; hex: string | null }>;
+  sizeOptions: string[];
+  selectedSizes: string[];
+  priceRupees: number | null;
+  mrpRupees: number | null;
+  stock: Record<string, Record<string, number>>;
+};
+export type DraftMissing = { id: string; label: string; optional: boolean; action: ProductChatAction | null };
+/** The live summary of the product being built. */
+export type ProductChatDraft = {
+  heroUrl: string | null;
+  photoCount: number;
+  name: string;
+  categoryLabel: string | null;
+  gender: 'her' | 'him' | 'unisex' | null;
+  pricePaise: { min: number; max: number } | null;
+  mrpPaise: number | null;
+  colors: DetectedColor[];
+  sizes: string[];
+  stockTotal: number;
+  aiFilled: string[];
+  progress: { done: number; total: number };
+  missing: DraftMissing[];
+};
 /** The single next question the assistant is asking, with its chips. Recomputed by the server each turn. */
 export type ProductChatPrompt = {
   field: string;
@@ -83,6 +122,8 @@ export type ProductChatPrompt = {
   canSkipAll: boolean;
   progress: { done: number; total: number };
   hint: string | null;
+  detected?: DetectedSpec | null;
+  grid?: GridSpec | null;
 };
 export type ProductChatSession = {
   id: string;
@@ -94,6 +135,8 @@ export type ProductChatSession = {
   mockupJob: ProductChatMockupJob | null;
   /** Absent on a backend older than the guided flow; the screen then behaves like a plain chat. */
   prompt?: ProductChatPrompt | null;
+  /** Absent on a backend older than the photo-first flow. */
+  draft?: ProductChatDraft | null;
   language?: 'en' | 'hi' | 'hinglish';
 };
 export const listProductChats = () =>

@@ -1,8 +1,9 @@
 import React from 'react';
-import { ActivityIndicator, Image, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { AppText, Banner, Icon, PressableScale } from '../../components';
 import { colors, radii, spacing } from '../../theme/theme';
 import { formatElapsed, MAX_VOICE_MS, type VoiceState } from './voiceController';
+import { Photo } from './Photo';
 
 type Props = {
   text: string;
@@ -52,7 +53,7 @@ export function Composer(props: Props) {
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.photoRow}>
           {props.photos.map(url => (
             <View key={url}>
-              <Image source={{ uri: url }} style={styles.photo} resizeMode="cover" />
+              <Photo url={url} style={styles.photo} label="Photo to send" />
               <PressableScale onPress={() => props.onRemovePhoto(url)} style={styles.remove}
                 accessibilityRole="button" accessibilityLabel="Remove this photo">
                 <Icon name="close" size={14} color={colors.accentInk} />

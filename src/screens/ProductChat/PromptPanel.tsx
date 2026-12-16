@@ -20,6 +20,8 @@ type Props = {
  * action: the server applies it directly, so it is instant and can never be misheard.
  */
 export function PromptPanel({ prompt, disabled, onChip, onBrowse, onSkip, onSkipAll, onGallery, onCamera }: Props) {
+  // The photo-reading and sizes/price/stock cards render their own controls.
+  if (prompt.kind === 'detected' || prompt.kind === 'variantGrid') return null;
   const hasAny = prompt.kind === 'photos' || prompt.chips.length > 0 || prompt.browse || prompt.allowSkip || prompt.hint;
   if (!hasAny) return null;
   return (

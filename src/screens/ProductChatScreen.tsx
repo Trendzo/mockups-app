@@ -4,26 +4,31 @@ import {
 } from 'react-native';
 import { launchCamera } from 'react-native-image-picker';
 import {
-  AppText, Banner, PressableScale, PrimaryButton, Screen, ScreenHeader,
+  AppText, BackButton, Banner, PressableScale, PrimaryButton, Screen,
 } from '../components';
 import type { ScreenProps } from '../navigation/types';
 import {
   adoptProductChatMockups, createProductChat, discardProductChatMockups,
   generateProductChatMockups, getProductChat, listProductChats, publishProductChat,
-  sendProductChatMessage, type ProductChatAction, type ProductChatChip, type ProductChatSession,
+  sendProductChatMessage, type DraftMissing, type ProductChatAction, type ProductChatChip, type ProductChatSession,
 } from '../api/catalogManagement';
 import { errorMessage } from '../api/request';
 import { colors, radii, spacing } from '../theme/theme';
 import { ensureCameraPermission, openAppSettings } from '../utils/permissions';
 import { usePermissions } from '../utils/usePermission';
-import { pickAndUploadImages, uploadLocalImage } from './ProductWizard/pickImages';
+import {
+  pickAndUploadWithPreviews, uploadLocalWithPreview, type UploadedPhoto,
+} from './ProductWizard/pickImages';
 import { BrowseSheet } from './ProductChat/BrowseSheet';
 import { Composer } from './ProductChat/Composer';
 import { MessageList } from './ProductChat/MessageList';
-import { MockupPanel } from './ProductChat/MockupPanel';
-import { ProgressHeader } from './ProductChat/ProgressHeader';
+import { DetectedCard } from './ProductChat/DetectedCard';
+import { DraftHeader } from './ProductChat/DraftHeader';
+import { rememberPreview } from './ProductChat/Photo';
 import { PromptPanel } from './ProductChat/PromptPanel';
-import { ReviewCard } from './ProductChat/ReviewCard';
+import { ReadyCard } from './ProductChat/ReadyCard';
+import { TaskTray } from './ProductChat/TaskTray';
+import { VariantGrid } from './ProductChat/VariantGrid';
 import { useVoiceRecorder } from './ProductChat/useVoiceRecorder';
 
 const MAX_PHOTOS = 20;
@@ -164,23 +169,26 @@ export function ProductChatScreen({ navigation }: ScreenProps<'ProductChat'>) {
   };
 
   /** Upload photos from `pick`; on the photos question they are sent straight away, otherwise staged. */
-  const addPhotos = async (pick: (room: number) => Promise<string[]>) => {
+  const addPhotos = async (pick: (room: number) => Promise<UploadedPhoto[]>) => {
     if (busyRef.current || published) return;
     const room = MAX_PHOTOS - photos.length;
     if (room <= 0) { setError(`You can add up to ${MAX_PHOTOS} photos.`); return; }
     setBusy('uploading');
     setError(null);
-    let uploaded: string[] = [];
-    try { uploaded = await pick(room); }
+    let picked: UploadedPhoto[] = [];
+    try { picked = await pick(room); }
     catch (e) { setError(`Photo upload failed: ${errorMessage(e)}`); }
     finally { setBusy(null); }
-    if (!uploaded.length) return;
+    if (!picked.length) return;
+    // Remember each local file so the thumbnail shows at once and survives a slow or unreachable upload URL.
+    picked.forEach(photo => rememberPreview(photo.remoteUrl, photo.localUri));
+    const uploaded = picked.map(photo => photo.remoteUrl);
     const current = sessionRef.current;
     if (!current || current.prompt?.kind === 'photos') await turn({ text: '', imageUrls: uploaded });
     else setPhotos(items => [...items, ...uploaded].slice(0, MAX_PHOTOS));
   };
 
-  const fromGallery = () => addPhotos(room => pickAndUploadImages(room));
+  const fromGallery = () => addPhotos(room => pickAndUploadWithPreviews(room));
 
   const fromCamera = () => addPhotos(async () => {
     const access = await ensureCameraPermission();
@@ -194,10 +202,17 @@ export function ProductChatScreen({ navigation }: ScreenProps<'ProductChat'>) {
     if (shot.didCancel) return [];
     if (shot.errorCode) throw new Error(shot.errorMessage ?? 'The camera could not take a photo');
     const uri = shot.assets?.[0]?.uri;
-    return uri ? [await uploadLocalImage(uri)] : [];
+    return uri ? [await uploadLocalWithPreview(uri)] : [];
   });
 
   const tapChip = (chip: ProductChatChip) => turn({ text: chip.label, action: chip.action });
+  const answerGrid = (action: Extract<ProductChatAction, { type: 'grid' }>, label: string) =>
+    turn({ text: label, action });
+  const editField = (field: string) => turn({ text: `Change ${field}`, action: { type: 'edit', field } });
+  const fixMissing = (item: DraftMissing) => {
+    if (item.id === 'photos') { void fromGallery(); return; }
+    if (item.action) void turn({ text: item.label, action: item.action });
+  };
   const skip = () => {
     const field = session?.prompt?.field;
     if (field) void turn({ text: 'Skip', action: { type: 'skip', field } });
@@ -219,8 +234,6 @@ export function ProductChatScreen({ navigation }: ScreenProps<'ProductChat'>) {
       try { setSession(await getProductChat(session.id)); } catch { /* Keep last known state. */ }
     } finally { setBusy(null); }
   };
-
-  const refresh = async () => { if (session) await open(session.id); };
 
   const generate = (mode: 'without_model' | 'with_model', modelGender?: 'her' | 'him') => {
     if (!session || busyRef.current || session.mockupJob) return;
@@ -250,6 +263,21 @@ export function ProductChatScreen({ navigation }: ScreenProps<'ProductChat'>) {
     finally { setBusy(null); }
   };
 
+  /** Throw away a failed or stalled job and start the same kind again. */
+  const retryMockup = async () => {
+    if (!session || busyRef.current) return;
+    const { mode } = session.mockupJob ?? { mode: 'without_model' as const };
+    const gender = session.draft?.gender === 'him' ? 'him' : 'her';
+    setBusy('discarding');
+    setError(null);
+    try {
+      setSession(await discardProductChatMockups(session.id));
+      setBusy('generating');
+      setSession(await generateProductChatMockups(session.id, { mode, ...(mode === 'with_model' && { modelGender: gender }) }));
+    } catch (e) { setError(errorMessage(e)); }
+    finally { setBusy(null); }
+  };
+
   const toggleMockup = (url: string) => setSelectedMockups(current =>
     current.includes(url) ? current.filter(item => item !== url) : [...current, url]);
 
@@ -258,15 +286,26 @@ export function ProductChatScreen({ navigation }: ScreenProps<'ProductChat'>) {
     : prompt?.kind === 'number' ? 'Type a number, or tap the mic'
       : 'Type your answer, or tap the mic';
   const lastIsAssistant = session?.messages.at(-1)?.role === 'assistant';
+  const draft = session?.draft ?? null;
+  const showPrompt = !!prompt && !published && lastIsAssistant && !pending;
+  const thinking = busy === 'sending' ? (pending?.imageUrls.length ? 'Reading your photos…' : 'Thinking…') : null;
+  // Server-side reasons publishing is refused that are not a missing field (e.g. studio photos awaiting review).
+  const blockers = session?.readiness && !session.readiness.canPublish
+    ? session.readiness.publishIssues.map(issue => issue.message) : [];
+  const ready = !!session?.readiness?.canPublish && !published && (!prompt || prompt.kind === 'review');
 
   return (
     <Screen edges={['top']}>
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <View style={styles.header}>
-          <ScreenHeader overline="Products · Beta" title="Chatbot" onBack={() => navigation.goBack()} />
+          <BackButton onPress={() => navigation.goBack()} />
+          <View style={styles.flex}>
+            <AppText variant="sectionLabel" color={colors.meta} numberOfLines={1}>Products · Beta</AppText>
+            <AppText variant="cardTitle" color={colors.ink} numberOfLines={1}>Add a product</AppText>
+          </View>
           <PressableScale onPress={start} style={styles.newButton} accessibilityRole="button"
             accessibilityLabel="Start a new product">
-            <AppText variant="bodyMedium" color={colors.ink}>New product</AppText>
+            <AppText variant="meta" color={colors.accentInk}>+ New</AppText>
           </PressableScale>
         </View>
 
@@ -283,30 +322,38 @@ export function ProductChatScreen({ navigation }: ScreenProps<'ProductChat'>) {
           </ScrollView>
         ) : null}
 
-        {prompt && !published ? <ProgressHeader prompt={prompt} /> : null}
+        {draft && draft.photoCount > 0 && !published ? (
+          <DraftHeader draft={draft} blockers={blockers} disabled={!!busy} onMissing={fixMissing}
+            onOpenEditor={() => session?.listingId && navigation.navigate('ProductDetail', { id: session.listingId })} />
+        ) : null}
         {error ? <View style={styles.notice}><Banner tone="danger" title="Couldn't complete that action" message={error} /></View> : null}
 
         <ScrollView ref={scroll} style={styles.flex} contentContainerStyle={styles.messages}
           keyboardShouldPersistTaps="handled"
-          onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: true })}>
+          onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: !!session && !busy })}>
           {busy === 'loading' ? <ActivityIndicator color={colors.ink} /> : null}
           {session ? (
-            <MessageList messages={session.messages} pending={pending} thinking={busy === 'sending'} />
+            <MessageList messages={session.messages} pending={pending} thinking={thinking} />
           ) : null}
-          {prompt && !published && lastIsAssistant && !pending ? (
+          {showPrompt && prompt.kind === 'detected' ? (
+            <DetectedCard prompt={prompt} disabled={!!busy} onChip={tapChip} onEdit={editField} />
+          ) : null}
+          {showPrompt && prompt.kind === 'variantGrid' && prompt.grid ? (
+            <VariantGrid key={`${session?.id}-${prompt.grid.colors.map(c => c.name).join('|')}`}
+              grid={prompt.grid} disabled={!!busy} onSubmit={answerGrid} />
+          ) : null}
+          {showPrompt && prompt.kind !== 'detected' && !(prompt.kind === 'variantGrid' && prompt.grid) ? (
             <PromptPanel prompt={prompt} disabled={!!busy} onChip={tapChip} onBrowse={setBrowse}
               onSkip={skip} onSkipAll={skipAll} onGallery={fromGallery} onCamera={fromCamera} />
           ) : null}
           {session?.mockupJob ? (
-            <MockupPanel job={session.mockupJob} selected={selectedMockups}
+            <TaskTray job={session.mockupJob} selected={selectedMockups}
               busy={busy === 'adopting' || busy === 'discarding' ? busy : busy ? 'other' : null}
-              onToggle={toggleMockup} onAdopt={adoptMockups} onDiscard={discardMockups} />
+              onToggle={toggleMockup} onAdopt={adoptMockups} onDiscard={discardMockups} onRetry={retryMockup} />
           ) : null}
-          {session ? (
-            <ReviewCard session={session} canGenerateMockups={canGenerateMockups}
+          {ready ? (
+            <ReadyCard draft={draft} canGenerateMockups={canGenerateMockups} hasJob={!!session?.mockupJob}
               busy={busy === 'publishing' || busy === 'generating' ? busy : busy ? 'other' : null}
-              onRefresh={refresh}
-              onOpenProduct={() => session.listingId && navigation.navigate('ProductDetail', { id: session.listingId })}
               onGenerate={generate} onPublish={publish} />
           ) : null}
         </ScrollView>
@@ -333,8 +380,11 @@ export function ProductChatScreen({ navigation }: ScreenProps<'ProductChat'>) {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  header: { paddingHorizontal: spacing.screenH, paddingBottom: spacing.sm },
-  newButton: { alignSelf: 'flex-end', paddingVertical: spacing.sm, paddingHorizontal: spacing.md },
+  header: {
+    flexDirection: 'row', alignItems: 'center', gap: spacing.md,
+    paddingHorizontal: spacing.screenH, paddingTop: spacing.xs, paddingBottom: spacing.sm,
+  },
+  newButton: { paddingVertical: spacing.sm, paddingHorizontal: spacing.md, borderRadius: radii.pill, backgroundColor: colors.ink },
   recent: { gap: spacing.sm, paddingHorizontal: spacing.screenH, paddingBottom: spacing.sm },
   recentItem: { maxWidth: 180, padding: spacing.sm, borderRadius: radii.sm, backgroundColor: colors.surface },
   recentSelected: { borderWidth: 1, borderColor: colors.ink },

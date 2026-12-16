@@ -23,3 +23,23 @@ export async function uploadLocalImage(uri: string): Promise<string> {
   const file = await prepareUpload(uri);
   return uploadImage(file);
 }
+
+/** An uploaded photo with the on-device file it came from, so it can be shown before (or without) the network. */
+export type UploadedPhoto = { remoteUrl: string; localUri: string };
+
+/** Like `pickAndUploadImages`, but keeps each photo's local file for instant previews. */
+export async function pickAndUploadWithPreviews(selectionLimit = 0): Promise<UploadedPhoto[]> {
+  const res = await launchImageLibrary({ mediaType: 'photo', selectionLimit, quality: 0.9 });
+  const out: UploadedPhoto[] = [];
+  for (const asset of res.assets ?? []) {
+    if (!asset.uri) continue;
+    const file = await prepareUpload(asset.uri);
+    out.push({ remoteUrl: await uploadImage(file), localUri: asset.uri });
+  }
+  return out;
+}
+
+/** Like `uploadLocalImage`, keeping the local file for previews. */
+export async function uploadLocalWithPreview(uri: string): Promise<UploadedPhoto> {
+  return { remoteUrl: await uploadLocalImage(uri), localUri: uri };
+}
