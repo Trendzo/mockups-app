@@ -97,4 +97,5 @@ metro.err.log
 *-build.err.log
 *.aab
 *.apk
-config.bat
+.env
+.vscode/
