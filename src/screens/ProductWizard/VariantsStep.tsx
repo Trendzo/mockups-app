@@ -9,10 +9,10 @@ import {
   PressableScale,
   PrimaryButton,
   Screen,
-  SegmentedControl,
   VariantImages,
 } from '../../components';
 import { ScreenProps } from '../../navigation/types';
+import { publishMissing } from '../../utils/publishMissing';
 import { ColorDraft, SingleVariantDraft, useProductDraft } from '../../store/productDraft';
 import { useCatalogSizeScales } from '../../api/catalogHooks';
 import { SizeScale } from '../../types/catalog';
@@ -108,30 +108,19 @@ export function VariantsStep({ navigation }: ScreenProps<'ProductWizardVariants'
       >
         <WizardHeader step={2} onBack={exitHome} />
 
-        <SegmentedControl<'single' | 'color_size'>
-          compact
-          value={d.variantMode}
-          onChange={d.setVariantMode}
-          options={[
-            { value: 'single', label: 'Single product' },
-            { value: 'color_size', label: 'Color variants' },
-          ]}
-        />
-        {d.mode === 'edit' && d.editingVariantMode && d.variantMode !== d.editingVariantMode ? (
-          <View style={styles.lockRow}>
-            <Icon name="information-circle-outline" size={14} color={colors.meta} />
-            <AppText variant="meta" color={colors.meta} style={styles.flex}>
-              Switching the type replaces this product's existing variants when you save.
-            </AppText>
-          </View>
-        ) : null}
-
+        {/* No single/colour switch: a product is single by default and colour variants come from
+            the product chat. An existing colour product keeps its colour editor. */}
         {d.variantMode === 'single' ? (
           <SingleEditor value={d.single} onChange={d.setSingle} errors={errors} />
         ) : (
           <ColorVariantsEditor errors={errors} />
         )}
 
+        {d.showMissing && publishMissing(d).some((m) => m.field === 'variants') ? (
+          <AppText variant="meta" color={colors.danger}>
+            Add at least one size with a price to publish.
+          </AppText>
+        ) : null}
         {errors.general ? (
           <AppText variant="meta" color={colors.danger}>
             {errors.general}
@@ -166,16 +155,20 @@ function SingleEditor({
     <View style={styles.card}>
       {/* Pricing lives in Basics (step 1); this card is size/stock/photos only. */}
       <View style={styles.priceRow}>
-        <Field
-          containerStyle={styles.flex}
-          boxed
-          label="Size"
-          value={value.size}
-          onChangeText={(v) => onChange({ size: v })}
-          placeholder="M / Free Size"
-          autoCapitalize="characters"
-          autoCorrect={false}
-        />
+        {/* A single product needs no size - it is saved as "Free Size". Only an existing size
+            (set earlier or on the web) stays visible and editable. */}
+        {value.size.trim() && value.size.trim().toLowerCase() !== 'free size' ? (
+          <Field
+            containerStyle={styles.flex}
+            boxed
+            label="Size"
+            value={value.size}
+            onChangeText={(v) => onChange({ size: v })}
+            placeholder="M / Free Size"
+            autoCapitalize="characters"
+            autoCorrect={false}
+          />
+        ) : null}
         <Field
           containerStyle={styles.flex}
           boxed

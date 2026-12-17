@@ -62,6 +62,8 @@ async function step<T>(label: string, run: () => Promise<T>): Promise<T> {
 
 type SizeRow = ReturnType<typeof useProductDraft.getState>['colors'][number]['sizes'][number];
 
+const DEFAULT_SINGLE_SIZE = 'Free Size';
+
 /** An untouched colour row is not a variant. */
 const isBlankRow = (r: SizeRow): boolean =>
   !r.serverVariantId &&
@@ -125,7 +127,8 @@ export async function commitProductDraft({ publish }: { publish: boolean }): Pro
 
   // 2) VARIANTS
   if (d.variantMode === 'single') {
-    const size = d.single.size.trim();
+    // A single product has no size of its own: label it "Free Size" so it is never unlabelled.
+    const size = d.single.size.trim() || DEFAULT_SINGLE_SIZE;
     // Pricing comes from Basics. Unpriced variant details remain on the draft listing.
     const price = sellingPrice(d.basePrice);
     const body =

@@ -122,6 +122,9 @@ interface ProductDraftState {
   removedVariantIds: string[];
 
   // ---- lifecycle ----
+  /** Shown only after the retailer taps the "fill the required details" note on Review. */
+  showMissing: boolean;
+  setShowMissing: (on: boolean) => void;
   startCreate: () => void;
   startEdit: (listing: Listing) => void;
   setPendingMockup: (b: boolean) => void;
@@ -217,6 +220,7 @@ const emptySizeRow = (base?: { price?: string; mrp?: string; stock?: string }): 
 const emptyColor = (): ColorDraft => ({ id: lid(), name: '', sizes: [emptySizeRow()] });
 
 const emptyState = () => ({
+  showMissing: false,
   mode: 'create' as WizardMode,
   editingListingId: undefined,
   editingStatus: undefined,
@@ -273,7 +277,8 @@ function seedFromListing(listing: Listing): Partial<ProductDraftState> {
     if (v) {
       single = {
         sku: v.sku ?? '',
-        size: v.attributes?.size ?? v.attributesLabel ?? '',
+        // A single product has no size of its own; "Default" is just the variant label.
+        size: v.attributes?.size ?? '',
         price: sellingPriceToInput(v.pricePaise),
         mrp: paiseToRupeeInput(v.compareAtPrice ?? null),
         stock: String(v.stock ?? 0),
@@ -368,8 +373,10 @@ function seedFromListing(listing: Listing): Partial<ProductDraftState> {
 export const useProductDraft = create<ProductDraftState>((set, get) => ({
   ...emptyState(),
 
+  showMissing: false,
+  setShowMissing: (on) => set({ showMissing: on }),
   startCreate: () => set(emptyState()),
-  startEdit: (listing) => set(seedFromListing(listing)),
+  startEdit: (listing) => set({ ...seedFromListing(listing), showMissing: false }),
   setPendingMockup: (b) => set({ pendingMockup: b }),
   applyAiCopy: (copy) => {
     if (!copy) return [];

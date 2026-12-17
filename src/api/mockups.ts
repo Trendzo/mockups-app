@@ -1,8 +1,10 @@
 import { isMock, postJson, unwrapEnvelope } from './client';
-import { CreateMockupsInput, MockupsResult, NamedImage } from '../types/api';
+import { CreateMockupsInput, MockupsResult, NamedImage, ProductCopy } from '../types/api';
+import { toProductCopy } from '../utils/aiCopy';
 import { Mode, ModelGender } from '../types/enums';
 import { uploadImage } from './catalog';
 import { mockMockups } from './mock';
+import type { UploadFile } from '../utils/image';
 
 /*
  * Every call here sends `withCopy: false`. The server can draft listing copy
@@ -85,6 +87,35 @@ export async function createMockups(
     product: product?.images ?? [],
     model: model?.images ?? [],
   };
+}
+
+/**
+ * "Skip generation": upload the retailer's own photos and ask the server for the drafted name and
+ * descriptions only (POST /retailer/ai-catalog-beta/copy) - no mockups are generated. Returns the
+ * hosted URLs of the garment photos (front, back) to use as the gallery, and the copy (null when
+ * the model could not read the photos).
+ */
+export async function generateCopyFromPhotos(input: {
+  apparel: UploadFile;
+  apparelBack?: UploadFile;
+  pattern?: UploadFile;
+  logo?: UploadFile;
+  tag?: UploadFile;
+}): Promise<{ urls: string[]; copy: ProductCopy | null }> {
+  if (isMock()) return { urls: [input.apparel.uri], copy: null };
+  const frontUrl = await uploadImage(input.apparel);
+  const backUrl = input.apparelBack ? await uploadImage(input.apparelBack) : undefined;
+  const patternUrl = input.pattern ? await uploadImage(input.pattern) : undefined;
+  const logoUrl = input.logo ? await uploadImage(input.logo) : undefined;
+  const tagUrl = input.tag ? await uploadImage(input.tag) : undefined;
+  const body: Record<string, unknown> = { mode: Mode.WithoutModel, apparelImageUrls: [frontUrl] };
+  if (backUrl) body.apparelBackImageUrl = backUrl;
+  if (patternUrl) body.patternCloseupUrl = patternUrl;
+  if (logoUrl) body.logoCloseupUrl = logoUrl;
+  if (tagUrl) body.tagLabelUrl = tagUrl;
+  const res = await postJson<unknown>('/retailer/ai-catalog-beta/copy', body);
+  const { copy } = unwrapEnvelope<{ copy?: unknown }>(res);
+  return { urls: [frontUrl, ...(backUrl ? [backUrl] : [])], copy: toProductCopy(copy) };
 }
 
 /**

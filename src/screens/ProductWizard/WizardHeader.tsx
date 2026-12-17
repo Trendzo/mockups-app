@@ -5,6 +5,8 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { AppText, BackButton, PressableScale } from '../../components';
 import { RootStackParamList } from '../../navigation/types';
 import { colors, radii, spacing } from '../../theme/theme';
+import { useProductDraft } from '../../store/productDraft';
+import { missingPerStep, publishMissing } from '../../utils/publishMissing';
 
 const TITLES = ['Basic information', 'Variants & pricing', 'Product details', 'Review & publish'];
 const SHORT = ['Basics', 'Variants', 'Details', 'Review'];
@@ -23,6 +25,10 @@ export function WizardHeader({
   onBack: () => void;
 }) {
   const nav = useNavigation<Nav>();
+  // Pending-field counts appear only after the retailer asks for them on the Review screen.
+  const draft = useProductDraft();
+  const showMissing = draft.showMissing;
+  const pending = showMissing ? missingPerStep(publishMissing(draft)) : null;
   const go = (i: number) => {
     switch (i) {
       case 1:
@@ -56,8 +62,8 @@ export function WizardHeader({
         <View style={styles.spacer} />
       </View>
 
-      {/* Slim step tabs - tap to jump. */}
-      <View style={styles.tabs}>
+      {/* Slim step tabs - tap to jump. Review is one page with every field, so it has no tabs. */}
+      {step === 4 ? null : <View style={styles.tabs}>
         {([1, 2, 3, 4] as const).map((i) => {
           const current = i === step;
           return (
@@ -76,10 +82,17 @@ export function WizardHeader({
               >
                 {SHORT[i - 1]}
               </AppText>
+              {showMissing && pending && i <= 3 && pending[i - 1]! > 0 ? (
+                <View style={styles.badge}>
+                  <AppText variant="navCounter" color="#FFFFFF">
+                    {pending[i - 1]}
+                  </AppText>
+                </View>
+              ) : null}
             </PressableScale>
           );
         })}
-      </View>
+      </View>}
     </View>
   );
 }
@@ -105,4 +118,16 @@ const styles = StyleSheet.create({
   },
   tabOn: { backgroundColor: colors.accent },
   tabLabel: { textAlign: 'center' },
+  badge: {
+    position: 'absolute',
+    top: -2,
+    right: 6,
+    minWidth: 18,
+    height: 18,
+    paddingHorizontal: 5,
+    borderRadius: 9,
+    backgroundColor: colors.danger,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });

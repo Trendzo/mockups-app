@@ -11,13 +11,16 @@ function derivedGender(genders: Array<'her' | 'him'>): CatalogGender {
 
 /** Listing-level fields for POST /retailer/listings (create). */
 export function listingCreateBody(d: Draft): CreateListingInput {
+  const pending = pendingVariantData(d, d.editingStatus !== 'active');
   return {
     name: d.name.trim(),
     // Optional on a draft; omit when unset so the backend stores brand_id NULL.
     ...(d.brandId ? { brandId: d.brandId } : {}),
     ...(d.categoryId ? { categoryId: d.categoryId } : {}),
     ...(d.genders.length ? { gender: derivedGender(d.genders) } : {}),
-    draftVariantData: pendingVariantData(d, d.editingStatus !== 'active'),
+    // Omitted (not null) when nothing is staged: the create endpoint rejects an explicit null,
+    // which used to make a draft with no variant details impossible to save.
+    ...(pending ? { draftVariantData: pending } : {}),
     description: d.description.trim() || undefined,
     // Plain text; the backend normalizes it to HTML on write.
     descriptionLong: d.descriptionLong.trim() || undefined,
@@ -69,6 +72,8 @@ export function pendingVariantData(d: Draft, includeCompleteUnpersisted = true):
  */
 export function listingUpdateBody(d: Draft): UpdateListingInput {
   const body: UpdateListingInput = listingCreateBody(d);
+  // PATCH needs the explicit null to clear previously staged data.
+  body.draftVariantData = pendingVariantData(d, d.editingStatus !== 'active');
   body.brandId = d.brandId;
   body.categoryId = d.categoryId;
   body.gender = d.genders.length ? derivedGender(d.genders) : null;

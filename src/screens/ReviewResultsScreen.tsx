@@ -17,7 +17,8 @@ import { useSession } from '../store/session';
 import { useCaptureDraft } from '../store/captureDraft';
 import { useProductDraft } from '../store/productDraft';
 import { aiCopyToast } from '../utils/aiCopy';
-import { SubmissionStatus } from '../types/enums';
+import { seedDraftFromImages } from '../utils/seedDraftFromImages';
+import { Mode, SubmissionStatus } from '../types/enums';
 import { colors, spacing } from '../theme/theme';
 import { shareRemoteImage } from '../utils/gallery';
 import { Haptics } from '../utils/haptics';
@@ -118,7 +119,7 @@ export function ReviewResultsScreen({
     decide.mutate(
       { id: submission.id, input: { decision: 'accept' } },
       {
-        onSuccess: (res) => {
+        onSuccess: async (res) => {
           Haptics.success();
           setStatus(submission.id, res.status);
           setSubmission({ ...submission, status: res.status });
@@ -127,21 +128,12 @@ export function ReviewResultsScreen({
           // their in-progress draft and just append the images; otherwise start
           // a fresh product with these images pre-loaded.
           const urls = chosen.map((it) => it.url);
-          const draft = useProductDraft.getState();
-          if (draft.pendingMockup) {
-            draft.addGalleryUrls(urls);
-            draft.setPendingMockup(false);
-          } else {
-            draft.startCreate();
-            draft.addGalleryUrls(urls);
-          }
-          // AI-drafted name/descriptions from the same generation call - fills
-          // blank fields only, so an in-progress draft's text is never clobbered.
-          const filled = draft.applyAiCopy(submission.copy);
+          // Images + AI copy + gender/category into the draft, then straight to Review.
+          const filled = await seedDraftFromImages(urls, submission.copy);
           const imgs = `${urls.length} image${urls.length === 1 ? '' : 's'} added`;
           toast.show(aiCopyToast(imgs, filled), 'success');
           leavingRef.current = true;
-          navigation.navigate('ProductWizardBasics');
+          navigation.navigate('ProductWizardReview');
         },
         onError: (e) => toast.show(e.error, 'error'),
       },

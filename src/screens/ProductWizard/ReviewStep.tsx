@@ -1,8 +1,7 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import {
-  AppImage,
   AppText,
   Banner,
   Icon,
@@ -13,28 +12,21 @@ import {
   useToast,
 } from '../../components';
 import { ScreenProps } from '../../navigation/types';
-import { useCatalogBrands, useCatalogCategories } from '../../api/catalogHooks';
 import {
   commitProductDraft,
   validateProductDraft,
   type PublishBlocker,
 } from '../../api/productCommit';
 import { getProductReadiness, updateListing } from '../../api/catalogManagement';
-import { ColorDraft, SingleVariantDraft, useProductDraft } from '../../store/productDraft';
+import { useProductDraft } from '../../store/productDraft';
 import { GUEST_SUMMARY_KEY } from '../../api/guest';
 import { useIsGuest } from '../../store/guest';
 import { useGuestPrompt } from '../../store/guestPrompt';
-import { formatPaise, parseRupeesToPaise } from '../../utils/money';
+import { publishMissing } from '../../utils/publishMissing';
 import { colors, radii, spacing } from '../../theme/theme';
+import { BasicInfoFields, DetailsFields, GalleryField } from './ProductFields';
 import { WizardHeader } from './WizardHeader';
 import { useExitWizardToHome } from './useExitToHome';
-
-const GENDER_LABEL: Record<string, string> = { her: 'Women', him: 'Men', unisex: 'Unisex' };
-const POLICY_LABEL: Record<string, string> = {
-  return: 'Return',
-  replace: 'Replace',
-  final_sale: 'Final sale',
-};
 
 export function ReviewStep({ navigation }: ScreenProps<'ProductWizardReview'>) {
   const d = useProductDraft();
@@ -42,25 +34,23 @@ export function ReviewStep({ navigation }: ScreenProps<'ProductWizardReview'>) {
   const exitHome = useExitWizardToHome();
   const toast = useToast();
   const isGuest = useIsGuest();
-  const brandsQ = useCatalogBrands();
-  const categoriesQ = useCatalogCategories();
 
+  const missing = publishMissing(d);
+  // A draft is the primary action while the product is not ready to publish.
+  const draftFirst = d.mode === 'create' || d.editingStatus === 'draft';
+  const scrollRef = useRef<ScrollView>(null);
+  const showRequired = () => {
+    // Everything is on this page: mark what is missing and bring the summary into view.
+    d.setShowMissing(true);
+    scrollRef.current?.scrollTo({ y: 0, animated: true });
+  };
+
+  const [dragging, setDragging] = useState(false);
   const [busy, setBusy] = useState<false | 'draft' | 'publish'>(false);
   const [error, setError] = useState<string | null>(null);
   // Set when Publish was pressed on an incomplete product: the product IS saved
   // as a draft, and these are the things standing between it and going live.
   const [blockers, setBlockers] = useState<PublishBlocker[] | null>(null);
-
-  const brandName = brandsQ.data?.find((b) => b.id === d.brandId)?.name ?? '-';
-  // Show the full path ("Tops › T-Shirts") — leaf labels repeat across the taxonomy,
-  // so the leaf alone doesn't tell the retailer what they actually picked.
-  const categoryLabel = (() => {
-    const cat = categoriesQ.data?.find((c) => c.id === d.categoryId);
-    if (!cat) return '-';
-    const parent = cat.parentId ? categoriesQ.data?.find((c) => c.id === cat.parentId) : undefined;
-    return parent ? `${parent.label} › ${cat.label}` : cat.label;
-  })();
-  const gender = d.genders.length >= 2 ? 'unisex' : d.genders[0];
 
   const commit = async (publish: boolean) => {
     let savedListingId: string | null = null;
@@ -151,16 +141,30 @@ export function ReviewStep({ navigation }: ScreenProps<'ProductWizardReview'>) {
   return (
     <Screen edges={['top']}>
       <ScrollView
+        ref={scrollRef}
         style={styles.flex}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        scrollEnabled={!dragging}
         contentContainerStyle={styles.content}
       >
         <WizardHeader step={4} onBack={exitHome} />
 
         {error ? <Banner tone="danger" title="Couldn't save" message={error} /> : null}
 
-        {/* Saved, but held back from going live. Each row jumps to the step that
-            owns the missing field, so the retailer never has to hunt for it. */}
+        {/* Shown only after the retailer taps "Publish" while details are missing. */}
+        {d.showMissing && missing.length > 0 ? (
+          <View style={styles.pendingCard}>
+            <AppText variant="bodyMedium" color={colors.danger}>
+              {`${missing.length} required detail${missing.length === 1 ? '' : 's'} pending`}
+            </AppText>
+            <AppText variant="meta" color={colors.meta}>
+              {missing.map((m) => m.label).join(' · ')}
+            </AppText>
+          </View>
+        ) : null}
+
+        {/* Saved, but held back from going live (server-side check). */}
         {blockers?.length ? (
           <View style={styles.blockCard}>
             <View style={styles.blockHead}>
@@ -172,195 +176,95 @@ export function ReviewStep({ navigation }: ScreenProps<'ProductWizardReview'>) {
                 <AppText variant="meta" color={colors.meta}>
                   {`Your product is safe. Add ${
                     blockers.length === 1 ? 'this' : 'these'
-                  } to publish it, then press Publish again. Tap any item to go straight there.`}
+                  } to publish it, then tap Publish again.`}
                 </AppText>
               </View>
             </View>
             {blockers.map((b) => (
-              <PressableScale
-                key={b.id}
-                onPress={b.step ? () => navigation.navigate(b.step!) : undefined}
-                style={styles.blockRow}
-                toScale={0.98}
-              >
+              <View key={b.id} style={styles.blockRow}>
                 <AppText variant="body" color={colors.ink} style={styles.flexText}>
                   {b.label}
                 </AppText>
-                <Icon name="chevron-forward" size={18} color={colors.meta} />
-              </PressableScale>
+              </View>
             ))}
           </View>
         ) : null}
 
-        {/* Gallery */}
-        {d.gallery.length ? (
-          <Section title="Images" onEdit={() => navigation.navigate('ProductWizardBasics')}>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-              {d.gallery.map((url, i) => (
-                <View key={`${url}-${i}`} style={styles.galleryCell}>
-                  <AppImage uri={url} radius={radii.sm} containerStyle={styles.galleryImg} />
-                  {i === 0 ? (
-                    <View style={styles.primaryBadge}>
-                      <AppText variant="navCounter" color={colors.accentInk}>
-                        PRIMARY
-                      </AppText>
-                    </View>
-                  ) : null}
-                </View>
-              ))}
-            </ScrollView>
-          </Section>
+        <Section title="Images">
+          <GalleryField onDragging={setDragging} />
+        </Section>
+
+        <Section title="Basic information">
+          <BasicInfoFields showStock />
+        </Section>
+
+        <Section title="Product details">
+          <DetailsFields />
+        </Section>
+
+        {/* Colour products keep their colour/size editor; single products have no variants UI. */}
+        {d.variantMode === 'color_size' ? (
+          <PressableScale
+            onPress={() => navigation.navigate('ProductWizardVariants')}
+            style={styles.variantsLink}
+            toScale={0.98}
+          >
+            <AppText variant="bodyMedium" color={colors.ink} style={styles.flexText}>
+              Colour & size variants
+            </AppText>
+            <Icon name="chevron-forward" size={18} color={colors.meta} />
+          </PressableScale>
         ) : null}
-
-        {/* Basics */}
-        <Section title="Basic information" onEdit={() => navigation.navigate('ProductWizardBasics')}>
-          <Row label="Name" value={d.name || '-'} />
-          <Row label="Brand" value={brandName} />
-          <Row label="Category" value={categoryLabel} />
-          <Row label="Gender" value={gender ? GENDER_LABEL[gender] : 'Not set'} />
-        </Section>
-
-        {/* Variants */}
-        <Section title="Variants & pricing" onEdit={() => navigation.navigate('ProductWizardVariants')}>
-          {d.variantMode === 'single' ? (
-            <SingleSummary single={d.single} />
-          ) : (
-            d.colors.map((c) => <ColorSummary key={c.id} color={c} />)
-          )}
-        </Section>
-
-        {/* Details */}
-        <Section title="Product details" onEdit={() => navigation.navigate('ProductWizardDetails')}>
-          <Row label="Return policy" value={POLICY_LABEL[d.listingPolicy] ?? d.listingPolicy} />
-          {d.hsn ? <Row label="HSN" value={d.hsn} /> : null}
-          {d.occasion.length ? <Row label="Occasion" value={d.occasion.join(', ')} /> : null}
-          {d.ageGroups.length ? <Row label="Age groups" value={d.ageGroups.join(', ')} /> : null}
-          {d.description ? <Row label="Description" value={d.description} /> : null}
-        </Section>
       </ScrollView>
 
       <KeyboardStickyView style={styles.footer} minBottom={spacing.md}>
-        <View style={styles.footerRow}>
-          <PrimaryButton
-            label={d.mode === 'edit' ? 'Save changes' : 'Save draft'}
-            tone={d.mode === 'edit' ? 'accent' : 'surface'}
-            style={styles.flex}
-            loading={busy === 'draft'}
-            disabled={busy === 'publish'}
-            onPress={() => commit(false)}
-          />
-          {d.mode === 'create' || d.editingStatus === 'draft' ? (
-            <PrimaryButton
-              label={isGuest ? 'Save & publish later' : 'Publish'}
-              tone="accent"
-              style={styles.flex}
-              loading={busy === 'publish'}
-              disabled={busy === 'draft'}
-              onPress={() => commit(true)}
+        <PrimaryButton
+          label={d.mode === 'edit' ? 'Save changes' : 'Save draft'}
+          tone="accent"
+          loading={busy === 'draft'}
+          disabled={busy === 'publish'}
+          onPress={() => commit(false)}
+        />
+        {/* Publishing is a quiet line under Save draft, not a second button. While details are
+            missing, tapping it marks them on this page; once nothing is missing it publishes. */}
+        {draftFirst ? (
+          <PressableScale
+            onPress={missing.length > 0 ? showRequired : () => commit(true)}
+            haptic={false}
+            disabled={busy !== false}
+            style={styles.requiredNote}
+          >
+            <Icon
+              name={missing.length > 0 ? 'information-circle-outline' : 'rocket-outline'}
+              size={16}
+              color={missing.length > 0 ? colors.meta : colors.ink}
             />
-          ) : null}
-        </View>
+            <AppText
+              variant={missing.length > 0 ? 'meta' : 'bodyMedium'}
+              color={missing.length > 0 ? colors.meta : colors.ink}
+            >
+              {busy === 'publish'
+                ? 'Publishing…'
+                : missing.length > 0
+                  ? 'Publish · fill the required details first'
+                  : isGuest ? 'Publish · create an account to go live' : 'Publish now'}
+            </AppText>
+            <Icon name="chevron-forward" size={14} color={colors.meta} />
+          </PressableScale>
+        ) : null}
       </KeyboardStickyView>
     </Screen>
   );
 }
 
-function Section({
-  title,
-  onEdit,
-  children,
-}: {
-  title: string;
-  onEdit: () => void;
-  children: React.ReactNode;
-}) {
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <View style={styles.section}>
-      <View style={styles.sectionHead}>
-        <AppText variant="sectionLabel" color={colors.meta}>
-          {title}
-        </AppText>
-        <PressableScale onPress={onEdit} haptic={false} style={styles.editLink}>
-          <Icon name="create-outline" size={15} color={colors.ink} />
-          <AppText variant="meta" color={colors.ink}>
-            Edit
-          </AppText>
-        </PressableScale>
-      </View>
-      <View style={styles.card}>{children}</View>
-    </View>
-  );
-}
-
-function Row({ label, value }: { label: string; value: string }) {
-  return (
-    <View style={styles.row}>
-      <AppText variant="meta" color={colors.meta}>
-        {label}
+      <AppText variant="sectionLabel" color={colors.meta}>
+        {title}
       </AppText>
-      <AppText variant="bodyMedium" color={colors.ink}>
-        {value}
-      </AppText>
-    </View>
-  );
-}
-
-function priceText(price: string, mrp: string): string {
-  const p = parseRupeesToPaise(price);
-  const m = mrp.trim() ? parseRupeesToPaise(mrp) : null;
-  const base = p != null ? formatPaise(p) : '-';
-  return m != null ? `${base}  (MRP ${formatPaise(m)})` : base;
-}
-
-function SingleSummary({ single }: { single: SingleVariantDraft }) {
-  return (
-    <View style={styles.variantLine}>
-      <View style={styles.flex}>
-        <AppText variant="bodyMedium" color={colors.ink}>
-          {priceText(single.price, single.mrp)}
-        </AppText>
-        <AppText variant="meta" color={colors.meta}>
-          Stock {single.stock || '0'}
-          {single.sku ? ` · ${single.sku}` : ''}
-        </AppText>
-      </View>
-      <Thumbs urls={single.imageUrls} />
-    </View>
-  );
-}
-
-function ColorSummary({ color }: { color: ColorDraft }) {
-  return (
-    <View style={styles.colorBlock}>
-      <AppText variant="bodyMedium" color={colors.ink}>
-        {color.name || 'Color'}
-        {color.colorHex ? ` (${color.colorHex})` : ''}
-      </AppText>
-      {color.sizes.map((row) => (
-        <View key={row.id} style={styles.variantLine}>
-          <View style={styles.flex}>
-            <AppText variant="meta" color={colors.ink}>
-              {row.size || '-'} · {priceText(row.price, row.mrp)}
-            </AppText>
-            <AppText variant="meta" color={colors.meta}>
-              Stock {row.stock || '0'}
-              {row.sku ? ` · ${row.sku}` : ''}
-            </AppText>
-          </View>
-          <Thumbs urls={row.imageUrls} />
-        </View>
-      ))}
-    </View>
-  );
-}
-
-function Thumbs({ urls }: { urls: string[] }) {
-  if (!urls.length) return null;
-  return (
-    <View style={styles.thumbs}>
-      {urls.slice(0, 3).map((url, i) => (
-        <AppImage key={`${url}-${i}`} uri={url} radius={radii.sm} containerStyle={styles.thumb} />
-      ))}
+      {/* Fields sit straight on the page (as in the wizard steps), not in a white card. */}
+      <View style={styles.sectionBody}>{children}</View>
     </View>
   );
 }
@@ -369,15 +273,13 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   content: { paddingTop: spacing.md, paddingBottom: spacing.lg, gap: spacing.lg },
   section: { gap: spacing.sm },
-  sectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  editLink: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-  card: {
-    backgroundColor: colors.surface,
+  sectionBody: { gap: spacing.lg },
+  pendingCard: {
+    backgroundColor: 'rgba(220,38,38,0.08)',
     borderRadius: radii.card,
     padding: spacing.md,
-    gap: spacing.md,
+    gap: 2,
   },
-  row: { gap: 2 },
   blockCard: {
     backgroundColor: 'rgba(200,140,0,0.12)',
     borderRadius: radii.card,
@@ -396,27 +298,25 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
   },
-  flexText: { flex: 1 },
-  galleryCell: { width: 96, height: 120, marginRight: spacing.sm },
-  galleryImg: { width: 96, height: 120 },
-  primaryBadge: {
-    position: 'absolute',
-    left: 4,
-    top: 4,
-    backgroundColor: colors.accent,
-    borderRadius: radii.sm,
-    paddingHorizontal: 5,
-    paddingVertical: 2,
+  variantsLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.surface,
+    borderRadius: radii.card,
+    padding: spacing.md,
   },
-  variantLine: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  colorBlock: { gap: spacing.sm },
-  thumbs: { flexDirection: 'row', gap: 4 },
-  thumb: { width: 40, height: 40 },
+  flexText: { flex: 1 },
   footer: {
     paddingTop: spacing.md,
     borderTopWidth: 1,
     borderTopColor: colors.hairline,
     backgroundColor: colors.canvas,
   },
-  footerRow: { flexDirection: 'row', gap: spacing.md },
+  requiredNote: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.xs,
+    paddingTop: spacing.sm,
+  },
 });
