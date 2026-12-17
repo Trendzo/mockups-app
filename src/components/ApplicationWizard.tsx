@@ -63,6 +63,9 @@ export interface ApplicationWizardProps {
 
   /** Legal consent row (T&C + Privacy checkbox) rendered above the submit button on the last step. */
   consentSlot?: React.ReactNode;
+
+  /** Rendered under the first step's fields (onboarding puts the guest "Explore first" entry here). */
+  firstStepSlot?: React.ReactNode;
 }
 
 /**
@@ -93,6 +96,7 @@ export function ApplicationWizard({
   docState,
   beforeNext,
   consentSlot,
+  firstStepSlot,
 }: ApplicationWizardProps) {
   const insets = useSafeAreaInsets();
   const keyboardHeight = useKeyboardHeight();
@@ -152,6 +156,7 @@ export function ApplicationWizard({
             <Field label="GSTIN" required value={f.gstin} onChangeText={(v) => set('gstin')(v.toUpperCase())} placeholder="15-character GSTIN" autoCapitalize="characters" autoCorrect={false} maxLength={15} error={errors.gstin} />
             <Field label="Store name" value={f.storeName} onChangeText={set('storeName')} placeholder="Shown to customers" />
             <Field label="PAN" value={f.pan} onChangeText={(v) => set('pan')(v.toUpperCase())} placeholder="10-character PAN" autoCapitalize="characters" autoCorrect={false} maxLength={10} error={errors.pan} />
+            {firstStepSlot}
           </StepBlock>
         ) : null}
 

@@ -17,6 +17,7 @@ import { fetchOtpConfig, loginRetailer, loginRetailerOtp } from '../api/auth';
 import { useOtp } from '../services/otp';
 import { useAuth } from '../store/auth';
 import { useOnboarding } from '../store/onboarding';
+import { GuestEntryLink } from '../components/GuestEntryLink';
 import { useRecentPhones } from '../store/recentPhones';
 import { colors, spacing } from '../theme/theme';
 import { Haptics } from '../utils/haptics';
@@ -293,6 +294,16 @@ export function LoginScreen({ navigation, route }: ScreenProps<'Login'>) {
           />
         ) : null}
 
+        {logoutReason === 'guest_claimed' ? (
+          <Banner
+            tone="success"
+            title="Your products moved to your account"
+            message="Your application was approved and your drafts are waiting in your catalogue. Log in to continue."
+            actionLabel="Dismiss"
+            onAction={clearLogoutReason}
+          />
+        ) : null}
+
         {method === 'phone' ? (
           step === 'phone' ? (
             <View style={styles.form}>
@@ -467,6 +478,8 @@ export function LoginScreen({ navigation, route }: ScreenProps<'Login'>) {
             Create an account
           </AppText>
         </PressableScale>
+
+        <GuestEntryLink />
 
         <View style={styles.legalRow}>
           <PressableScale

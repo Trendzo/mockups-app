@@ -14,6 +14,8 @@ import { errorMessage } from '../api/request';
 import { colors, radii, spacing } from '../theme/theme';
 import { ensureCameraPermission, openAppSettings } from '../utils/permissions';
 import { usePermissions } from '../utils/usePermission';
+import { useIsGuest } from '../store/guest';
+import { openDraftInWizard } from '../utils/openDraft';
 import {
   pickAndUploadWithPreviews, uploadLocalWithPreview, type UploadedPhoto,
 } from './ProductWizard/pickImages';
@@ -55,6 +57,7 @@ export function ProductChatScreen({ navigation }: ScreenProps<'ProductChat'>) {
   sessionRef.current = session;
   const [error, setError] = useState<string | null>(null);
   const { can } = usePermissions();
+  const isGuest = useIsGuest();
   const canGenerateMockups = can('ai_catalog.generate');
 
   /** The open chat, creating one first if there is none yet (voice and photos need an id). */
@@ -336,7 +339,12 @@ export function ProductChatScreen({ navigation }: ScreenProps<'ProductChat'>) {
 
         {draft && !published ? (
           <DraftHeader draft={draft} blockers={blockers} disabled={!!busy} onMissing={fixMissing}
-            onOpenEditor={() => session?.listingId && navigation.navigate('ProductDetail', { id: session.listingId })} />
+            onOpenEditor={() => {
+              const id = session?.listingId;
+              if (!id) return;
+              if (isGuest) openDraftInWizard(navigation, id).catch(e => setError(errorMessage(e)));
+              else navigation.navigate('ProductDetail', { id });
+            }} />
         ) : null}
         {error ? <View style={styles.notice}><Banner tone="danger" title="Couldn't complete that action" message={error} /></View> : null}
 

@@ -10,6 +10,7 @@ import {
   PressableScale,
   PrimaryButton,
   Screen,
+  useToast,
 } from '../../components';
 import { ScreenProps } from '../../navigation/types';
 import { useCatalogBrands, useCatalogCategories } from '../../api/catalogHooks';
@@ -20,6 +21,9 @@ import {
 } from '../../api/productCommit';
 import { getProductReadiness, updateListing } from '../../api/catalogManagement';
 import { ColorDraft, SingleVariantDraft, useProductDraft } from '../../store/productDraft';
+import { GUEST_SUMMARY_KEY } from '../../api/guest';
+import { useIsGuest } from '../../store/guest';
+import { useGuestPrompt } from '../../store/guestPrompt';
 import { formatPaise, parseRupeesToPaise } from '../../utils/money';
 import { colors, radii, spacing } from '../../theme/theme';
 import { WizardHeader } from './WizardHeader';
@@ -36,6 +40,8 @@ export function ReviewStep({ navigation }: ScreenProps<'ProductWizardReview'>) {
   const d = useProductDraft();
   const qc = useQueryClient();
   const exitHome = useExitWizardToHome();
+  const toast = useToast();
+  const isGuest = useIsGuest();
   const brandsQ = useCatalogBrands();
   const categoriesQ = useCatalogCategories();
 
@@ -71,8 +77,19 @@ export function ReviewStep({ navigation }: ScreenProps<'ProductWizardReview'>) {
       const listing = await commitProductDraft({ publish: false });
       savedListingId = listing.id;
       qc.invalidateQueries({ queryKey: ['listings'] });
+      qc.invalidateQueries({ queryKey: GUEST_SUMMARY_KEY });
       qc.invalidateQueries({ queryKey: ['inventory'] });
       qc.invalidateQueries({ queryKey: ['listing', listing.id] });
+
+      // A guest can only draft: land back on the guest home (it has no product page) and, if
+      // they pressed Publish, explain that going live needs an account.
+      if (isGuest) {
+        navigation.reset({ index: 0, routes: [{ name: 'Main' }] });
+        d.startCreate();
+        if (publish) useGuestPrompt.getState().open('publish');
+        else toast.show('Saved as a draft', 'success');
+        return;
+      }
 
       if (publish) {
         const readiness = await getProductReadiness(listing.id);
@@ -234,7 +251,7 @@ export function ReviewStep({ navigation }: ScreenProps<'ProductWizardReview'>) {
           />
           {d.mode === 'create' || d.editingStatus === 'draft' ? (
             <PrimaryButton
-              label="Publish"
+              label={isGuest ? 'Save & publish later' : 'Publish'}
               tone="accent"
               style={styles.flex}
               loading={busy === 'publish'}

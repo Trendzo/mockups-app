@@ -12,6 +12,7 @@ import {
   Screen,
   SegmentedControl,
 } from '../components';
+import { GuestAiHint } from '../components/GuestAiHint';
 import { ScreenProps } from '../navigation/types';
 import { Mode, prettyView, viewsForMode } from '../types/enums';
 import { colors, radii, spacing } from '../theme/theme';
@@ -219,6 +220,7 @@ export function ConfigureScreen({ navigation }: ScreenProps<'Configure'>) {
       </ScrollView>
 
       <View style={styles.footer}>
+        <GuestAiHint />
         <PrimaryButton
           label="Generate"
           tone="accent"
@@ -284,7 +286,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
   },
   exampleImg: { width: '100%', height: '100%' },
-  footer: { paddingVertical: spacing.md },
+  footer: { paddingVertical: spacing.md, gap: spacing.sm },
   previewBackdrop: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.92)',

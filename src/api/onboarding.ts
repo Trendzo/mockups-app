@@ -397,5 +397,6 @@ function cleanApplication(input: ApplicationInput): Record<string, unknown> {
   if (input.brands?.length) out.brands = input.brands;
   if (input.documents?.length) out.documents = input.documents;
   if (input.acceptLegal) out.acceptLegal = true;
+  if (input.guest) out.guest = input.guest;
   return out;
 }

@@ -32,6 +32,7 @@ import {
 import { ApplicationStatus, DocKind, ThreadMessage } from '../types/onboarding';
 import { inferMimeType } from '../utils/image';
 import { useOnboarding } from '../store/onboarding';
+import { useGuest } from '../store/guest';
 import { colors, radii, spacing, type as typeScale } from '../theme/theme';
 
 const BANNER: Record<ApplicationStatus, { tone: StatusTone; title: string; message: string }> = {
@@ -64,6 +65,7 @@ export function ApplicationStatusScreen({
   const { applicationId, email } = route.params;
   const toast = useToast();
   const uploadToken = useOnboarding((s) => s.uploadToken);
+  const hasGuest = useGuest((s) => !!s.guestId);
 
   const statusQ = useQuery({
     queryKey: ['application-status', applicationId],
@@ -161,6 +163,14 @@ export function ApplicationStatusScreen({
                   <AppText variant="sectionLabel" color={colors.meta}>Reason</AppText>
                   <AppText variant="body" color={colors.ink}>{statusQ.data.decisionReason}</AppText>
                 </View>
+              ) : null}
+
+              {hasGuest && status !== 'approved' ? (
+                <PrimaryButton
+                  label="Keep working on your products"
+                  tone="ink"
+                  onPress={() => navigation.navigate('Main')}
+                />
               ) : null}
 
               {status === 'approved' ? (

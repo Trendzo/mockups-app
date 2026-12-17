@@ -67,6 +67,8 @@ export interface IdentityCheck {
 
 // ---- Application (signup) ----
 export interface ApplicationInput {
+  /** Guest workspace to link, so its drafts move into the store once approved. */
+  guest?: { guestId: string; secret: string };
   // required
   legalName: string;
   gstin: string;

@@ -93,6 +93,14 @@ function friendly(code?: string, message?: string): string {
       return 'That email or phone is already registered.';
     case 'validation_error':
       return message || 'Please check the details and try again.';
+    case 'guest_limit_reached':
+      return 'You have used your free products. Create an account to add more.';
+    case 'guest_ai_limit_reached':
+      return 'Your free AI runs are used up. Create an account to keep going.';
+    case 'guest_signup_required':
+      return 'Create an account to use this feature.';
+    case 'guest_mode_disabled':
+      return 'Trying the app without an account is not available right now.';
     default:
       return message || 'Something went wrong.';
   }

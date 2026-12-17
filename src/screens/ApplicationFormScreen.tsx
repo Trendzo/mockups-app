@@ -20,6 +20,8 @@ import { createOnboardingSession, fetchOtpConfig } from '../api/auth';
 import { checkIdentity, submitApplication } from '../api/onboarding';
 import { useOtp } from '../services/otp';
 import { useOnboarding } from '../store/onboarding';
+import { guestLink } from '../store/guest';
+import { GuestEntryLink } from '../components/GuestEntryLink';
 import { useApplicationDraft, ApplicationFields } from '../store/applicationDraft';
 import { APPLICATION_DOC_KINDS } from '../types/onboarding';
 import { colors, spacing } from '../theme/theme';
@@ -317,6 +319,7 @@ export function ApplicationFormScreen({ navigation, route }: ScreenProps<'Applic
         bankIfsc: f.bankIfsc || undefined,
         documents,
         acceptLegal: true,
+        ...guestLink(),
       });
 
       Haptics.success();
@@ -477,6 +480,7 @@ export function ApplicationFormScreen({ navigation, route }: ScreenProps<'Applic
         showPasswordField
         onPickLocation={() => navigation.navigate('LocationPicker')}
         beforeNext={guardNext}
+        firstStepSlot={<GuestEntryLink />}
         consentSlot={
           <LegalConsentRow
             agreed={legalAgreed}

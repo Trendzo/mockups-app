@@ -5,7 +5,6 @@ import {
   AppText,
   Banner,
   BlockedStoreBanner,
-  BottomSheet,
   Icon,
   IconButton,
   OrderCard,
@@ -14,14 +13,12 @@ import {
   Screen,
   ScreenHeader,
   SectionHeader,
-  SheetSurface,
   useToast,
 } from '../components';
+import { AddProductSheet, useAddProductActions } from '../components/AddProductSheet';
 import { ScreenProps } from '../navigation/types';
 import type { StoreGate } from '../navigation/storeGate';
 import { useStoreGate } from '../navigation/useStoreGate';
-import { useCaptureDraft } from '../store/captureDraft';
-import { useProductDraft } from '../store/productDraft';
 import {
   PENDING_PAUSE,
   useKyc,
@@ -83,7 +80,7 @@ function StoreHome({ navigation, gate }: ScreenProps<'Home'> & { gate: StoreGate
   const canCreateProducts = gate.abilities.editCatalog && can('listings.create');
   const canBill = gate.mode !== 'restricted' || gate.abilities.counterBilling;
   const insets = useSafeAreaInsets();
-  const clearCapture = useCaptureDraft((s) => s.clear);
+  const addProduct = useAddProductActions();
   const kyc = useKyc();
   const meQ = useRetailerMe();
   const store = meQ.data?.store ?? null;
@@ -268,21 +265,6 @@ function StoreHome({ navigation, gate }: ScreenProps<'Home'> & { gate: StoreGate
       onPress: () => navigation.navigate('Inventory', { flag: 'low' }),
     });
   }
-
-  const startFromPhotos = () => {
-    setAddOpen(false);
-    clearCapture();
-    navigation.navigate('SelectPhotos');
-  };
-  const startManual = () => {
-    setAddOpen(false);
-    useProductDraft.getState().startCreate();
-    navigation.navigate('ProductWizardBasics');
-  };
-  const startBulk = () => {
-    setAddOpen(false);
-    navigation.navigate('SelectPhotos', { bulk: true });
-  };
 
   return (
     <Screen edges={['top']}>
@@ -546,7 +528,7 @@ function StoreHome({ navigation, gate }: ScreenProps<'Home'> & { gate: StoreGate
       {/* Quick add: create a product from photos, always one tap away. */}
       {canCreateProducts ? (
         <PressableScale
-          onPress={startFromPhotos}
+          onPress={addProduct.fromPhotos}
           toScale={0.9}
           style={[styles.fab, { bottom: insets.bottom + 86 }]}
           accessibilityLabel="Create product"
@@ -556,34 +538,7 @@ function StoreHome({ navigation, gate }: ScreenProps<'Home'> & { gate: StoreGate
       ) : null}
 
       {/* Add product chooser */}
-      <BottomSheet visible={addOpen} onClose={() => setAddOpen(false)}>
-        <SheetSurface style={styles.sheet}>
-          <AppText variant="cardTitle" color={colors.ink} style={styles.sheetTitle}>
-            Add a product
-          </AppText>
-          <AppText variant="meta" color={colors.meta}>
-            Products you publish go live on the Trendzo app for shoppers near you.
-          </AppText>
-          <SheetOption
-            icon="camera-outline"
-            title="Create with AI photos"
-            hint="Photograph the garment — AI makes studio and on-model shots and drafts the description."
-            onPress={startFromPhotos}
-          />
-          <SheetOption
-            icon="create-outline"
-            title="Enter details"
-            hint="Add your own photos, price, sizes and stock."
-            onPress={startManual}
-          />
-          <SheetOption
-            icon="albums-outline"
-            title="Many products at once"
-            hint="Queue photos for several garments and finish them later."
-            onPress={startBulk}
-          />
-        </SheetSurface>
-      </BottomSheet>
+      <AddProductSheet visible={addOpen} onClose={() => setAddOpen(false)} options={{ bulk: true }} />
     </Screen>
   );
 }
@@ -783,35 +738,6 @@ function QuickAction({ icon, label, onPress }: { icon: string; label: string; on
   );
 }
 
-function SheetOption({
-  icon,
-  title,
-  hint,
-  onPress,
-}: {
-  icon: string;
-  title: string;
-  hint: string;
-  onPress: () => void;
-}) {
-  return (
-    <PressableScale onPress={onPress} toScale={0.98} style={styles.option}>
-      <View style={styles.optionIcon}>
-        <Icon name={icon} size={20} color={colors.accentInk} />
-      </View>
-      <View style={styles.flex}>
-        <AppText variant="bodyMedium" color={colors.ink}>
-          {title}
-        </AppText>
-        <AppText variant="meta" color={colors.meta}>
-          {hint}
-        </AppText>
-      </View>
-      <Icon name="chevron-forward" size={18} color={colors.meta} />
-    </PressableScale>
-  );
-}
-
 const styles = StyleSheet.create({
   // Bottom padding clears the floating tab bar and the + button.
   content: { paddingBottom: 200, gap: spacing.md },
@@ -926,28 +852,4 @@ const styles = StyleSheet.create({
   },
   bestRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: spacing.xs },
   rank: { width: 18, textAlign: 'center' },
-  sheet: {
-    backgroundColor: colors.surface,
-    borderTopLeftRadius: radii.sheet,
-    borderTopRightRadius: radii.sheet,
-    padding: spacing.lg,
-    gap: spacing.md,
-  },
-  sheetTitle: { fontSize: 20, lineHeight: 24 },
-  option: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    backgroundColor: colors.canvas,
-    borderRadius: radii.card,
-    padding: spacing.md,
-  },
-  optionIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: colors.accent,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
 });

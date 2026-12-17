@@ -59,7 +59,10 @@ import { InvoicesScreen } from '../screens/InvoicesScreen';
 import { InventoryImportScreen } from '../screens/InventoryImportScreen';
 import { DeadStockScreen } from '../screens/DeadStockScreen';
 import { ChangeRequestScreen } from '../screens/ChangeRequestScreen';
+import { GuestHomeScreen } from '../screens/GuestHomeScreen';
 import { useAuth } from '../store/auth';
+import { useGuest } from '../store/guest';
+import { useGuestClaim } from './useGuestClaim';
 import { useSettings } from '../store/settings';
 import { useOnboarding } from '../store/onboarding';
 import { useGenerationRecovery } from '../store/generationRecovery';
@@ -87,6 +90,42 @@ const styles = StyleSheet.create({
   errorTitle: { fontSize: 22, lineHeight: 26, textAlign: 'center' },
   errorMsg: { textAlign: 'center', marginBottom: 8 },
 });
+
+/**
+ * The product-creation screens, shared by the full stack and the logged-out GUEST stack so a
+ * guest builds products in exactly the same screens a retailer does (DRY). Everything here
+ * must work without a store profile; ProductDetail and the rest of the store app live only in
+ * the full stack.
+ */
+function productScreens(generationInput?: RootStackParamList['Generating']) {
+  return (
+    <Stack.Group>
+      <Stack.Screen name="SelectPhotos" component={SelectPhotosScreen} />
+      <Stack.Screen
+        name="Capture"
+        component={CaptureScreen}
+        options={{ animation: 'slide_from_bottom' }}
+      />
+      <Stack.Screen name="Configure" component={ConfigureScreen} />
+      <Stack.Screen
+        name="Generating"
+        component={GeneratingScreen}
+        initialParams={generationInput}
+        options={{ animation: 'fade', gestureEnabled: false }}
+      />
+      <Stack.Screen name="ReviewResults" component={ReviewResultsScreen} />
+      {/* Wizard steps swap in place (no page-slide): only the top tab bar +
+          title + content change, so it reads as one page, not a new screen. */}
+      <Stack.Screen name="ProductWizardBasics" component={BasicsStep} options={{ animation: 'none' }} />
+      <Stack.Screen name="ProductWizardVariants" component={VariantsStep} options={{ animation: 'none' }} />
+      <Stack.Screen name="ProductWizardDetails" component={DetailsStep} options={{ animation: 'none' }} />
+      <Stack.Screen name="ProductWizardReview" component={ReviewStep} options={{ animation: 'none' }} />
+      <Stack.Screen name="ProductChat" component={ProductChatScreen} />
+      {/* Signup consent links and the doc viewer open in-app (public content endpoint). */}
+      <Stack.Screen name="LegalDoc" component={LegalDocViewerScreen} />
+    </Stack.Group>
+  );
+}
 
 function Splash() {
   return (
@@ -125,11 +164,17 @@ export function RootNavigator() {
   const settingsHydrated = useSettings((s) => s.hydrated);
   const onbHydrated = useOnboarding((s) => s.hydrated);
   const generationHydrated = useGenerationRecovery((s) => s.hydrated);
+  const guestHydrated = useGuest((s) => s.hydrated);
+  const guestId = useGuest((s) => s.guestId);
   const activeGeneration = useGenerationRecovery((s) => s.active);
-  const hydrated = authHydrated && settingsHydrated && onbHydrated && generationHydrated;
+  const hydrated =
+    authHydrated && settingsHydrated && onbHydrated && generationHydrated && guestHydrated;
 
   // Fetch /retailer/me only once logged in; drives the app gate.
   const me = useRetailerMe(!!token && hydrated);
+
+  // A guest workspace left on this device moves into the account once one signs in.
+  useGuestClaim(!!token && hydrated && !!me.data?.store);
 
   // Show the loader (never a blank/black null render) while stores rehydrate.
   if (!hydrated) return <Splash />;
@@ -141,21 +186,31 @@ export function RootNavigator() {
     gestureEnabled: true,
   };
 
-  // Logged out → auth + application flow.
+  // Logged out → auth + application flow, plus the guest workspace when this device has one.
+  // Keyed on the guest so starting / ending a guest remounts the stack on the right screen
+  // (guest home vs Login) instead of leaving a stale route behind.
   if (!token) {
     return (
-      <Stack.Navigator screenOptions={options}>
+      <Stack.Navigator
+        key={guestId ? 'guest' : 'anon'}
+        screenOptions={options}
+        initialRouteName={guestId ? 'Main' : 'Login'}
+      >
+        {guestId ? <Stack.Screen name="Main" component={GuestHomeScreen} /> : null}
         <Stack.Screen name="Login" component={LoginScreen} />
         <Stack.Screen name="ApplicationForm" component={ApplicationFormScreen} />
         <Stack.Screen name="ApplicationStatus" component={ApplicationStatusScreen} />
         <Stack.Screen name="Resubmit" component={ResubmitScreen} />
-        {/* Signup consent links open the docs in-app (public content endpoint, no auth). */}
-        <Stack.Screen name="LegalDoc" component={LegalDocViewerScreen} />
         <Stack.Screen
           name="LocationPicker"
           component={LocationPickerScreen}
           options={{ animation: 'slide_from_bottom' }}
         />
+        {guestId ? (
+          productScreens()
+        ) : (
+          <Stack.Screen name="LegalDoc" component={LegalDocViewerScreen} />
+        )}
       </Stack.Navigator>
     );
   }
@@ -204,22 +259,9 @@ export function RootNavigator() {
         initialRouteName={gate.mode === 'full' && activeGeneration ? 'Generating' : 'Main'}
       >
         <Stack.Screen name="Main" component={MainTabs} />
-        <Stack.Screen name="SelectPhotos" component={SelectPhotosScreen} />
+        {productScreens(gate.mode === 'full' ? activeGeneration?.input : undefined)}
         <Stack.Screen name="BulkJobs" component={BulkJobsScreen} />
         <Stack.Screen name="Earnings" component={EarningsScreen} />
-        <Stack.Screen
-          name="Capture"
-          component={CaptureScreen}
-          options={{ animation: 'slide_from_bottom' }}
-        />
-        <Stack.Screen name="Configure" component={ConfigureScreen} />
-        <Stack.Screen
-          name="Generating"
-          component={GeneratingScreen}
-          initialParams={activeGeneration?.input}
-          options={{ animation: 'fade', gestureEnabled: false }}
-        />
-        <Stack.Screen name="ReviewResults" component={ReviewResultsScreen} />
         <Stack.Screen
           name="PublishSuccess"
           component={PublishSuccessScreen}
@@ -233,16 +275,8 @@ export function RootNavigator() {
         />
         <Stack.Screen name="ProductDetail" component={ProductDetailScreen} />
         <Stack.Screen name="VariantForm" component={VariantFormScreen} />
-        {/* Wizard steps swap in place (no page-slide): only the top tab bar +
-            title + content change, so it reads as one page, not a new screen. */}
-        <Stack.Screen name="ProductWizardBasics" component={BasicsStep} options={{ animation: 'none' }} />
-        <Stack.Screen name="ProductWizardVariants" component={VariantsStep} options={{ animation: 'none' }} />
-        <Stack.Screen name="ProductWizardDetails" component={DetailsStep} options={{ animation: 'none' }} />
-        <Stack.Screen name="ProductWizardReview" component={ReviewStep} options={{ animation: 'none' }} />
-        <Stack.Screen name="ProductChat" component={ProductChatScreen} />
         <Stack.Screen name="Kyc" component={KycScreen} />
         <Stack.Screen name="ChangeRequest" component={ChangeRequestScreen} />
-        <Stack.Screen name="LegalDoc" component={LegalDocViewerScreen} />
 
         {/* Store management */}
         <Stack.Screen name="OrderDetail" component={OrderDetailScreen} />
