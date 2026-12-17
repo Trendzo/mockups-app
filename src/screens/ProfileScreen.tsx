@@ -237,7 +237,7 @@ export function ProfileScreen({ navigation }: ScreenProps<'Profile'>) {
               icon="receipt-outline"
               label="Billing counter"
               hint={posEnabled ? 'Bill walk-in customers' : 'Request activation to bill in-store sales'}
-              onPress={() => navigation.navigate('Register')}
+              onPress={() => navigation.navigate('Billing')}
             />
           )}
           {posEnabled ? (

@@ -41,7 +41,6 @@ import { StoreStatusScreen } from '../screens/StoreStatusScreen';
 import { HolidayCalendarScreen } from '../screens/HolidayCalendarScreen';
 import { PickupSlotsScreen } from '../screens/PickupSlotsScreen';
 import { AccountStatusScreen } from '../screens/AccountStatusScreen';
-import { RegisterScreen } from '../screens/RegisterScreen';
 import { RegisterPaymentScreen } from '../screens/RegisterPaymentScreen';
 import { RegisterDayScreen } from '../screens/RegisterDayScreen';
 import { PosSalesScreen } from '../screens/PosSalesScreen';
@@ -293,7 +292,6 @@ export function RootNavigator() {
         <Stack.Screen name="AccountStatus" component={AccountStatusScreen} />
 
         {/* Counter billing (POS) */}
-        <Stack.Screen name="Register" component={RegisterScreen} />
         <Stack.Screen name="RegisterPayment" component={RegisterPaymentScreen} />
         <Stack.Screen name="RegisterDay" component={RegisterDayScreen} />
         <Stack.Screen name="PosSales" component={PosSalesScreen} />

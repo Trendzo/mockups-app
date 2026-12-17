@@ -1,7 +1,8 @@
 /**
- * Register counter: held-bill discard (hidden once the server says it has no such endpoint), the
- * permission-gated menu (sales history / day summary / labels), the strict customer GSTIN check, and the
- * IGST note when a GSTIN is on the bill.
+ * Register counter (the Billing tab): New bill / History tab bar, the centred empty state with its
+ * "Add bill" button, hold / charge at the end of the page (not sticky), held-bill discard (hidden once the
+ * server says it has no such endpoint), the strict customer GSTIN check, and the IGST note when a GSTIN is
+ * on the bill. Sales history / day summary / labels moved to Settings.
  */
 const mockToast = { show: jest.fn() };
 jest.mock('../src/components', () => {
@@ -37,6 +38,11 @@ jest.mock('../src/components', () => {
     useToast: () => mockToast,
   };
 });
+
+// History tab body — has its own tests; here it only needs to mount.
+jest.mock('../src/screens/PosSalesScreen', () => ({
+  PosSalesPanel: (props: Record<string, unknown>) => require('react').createElement('PosSalesPanel', props),
+}));
 
 // The real API module (so `isDiscardUnsupported` is the shipped one) over a stubbed HTTP client.
 jest.mock('../src/api/client', () => ({
@@ -93,8 +99,11 @@ import { useRegister } from '../src/store/register';
 
 const find = (root: ReactTestInstance, type: string) => root.findAllByType(type as never);
 const iconBtn = (root: ReactTestInstance, icon: string) => find(root, 'IconButton').find((b) => b.props.icon === icon);
+// The held-bill Discard action — scoped to the open sheet (the page itself also has a "Clear bill" trash link).
 const trash = (root: ReactTestInstance) =>
-  find(root, 'PressableScale').find((p) => p.findAllByType('Icon' as never).some((i) => i.props.name === 'trash-outline'));
+  find(root, 'BottomSheet')
+    .flatMap((sheet) => sheet.findAllByType('PressableScale' as never))
+    .find((p) => p.findAllByType('Icon' as never).some((i) => i.props.name === 'trash-outline'));
 const actionLabels = (root: ReactTestInstance) =>
   find(root, 'PressableScale').flatMap((p) => p.findAllByType('AppText' as never).map((t) => String(t.props.children)));
 const field = (root: ReactTestInstance, label: string) => find(root, 'Field').find((f) => f.props.label === label);
@@ -150,29 +159,50 @@ afterEach(() => {
   alertSpy.mockRestore();
 });
 
-describe('menu', () => {
-  it('offers sales history, day summary and labels to someone who can use them', () => {
-    const { tree, navigation } = setup();
-    act(() => iconBtn(tree.root, 'ellipsis-horizontal')?.props.onPress());
-    const labels = find(tree.root, 'BottomSheet').flatMap((s) => s.findAllByType('AppText' as never).map((t) => String(t.props.children)));
-    expect(labels).toEqual(expect.arrayContaining(['Sales history', 'Day summary & cash', 'Product labels']));
-    const labelsRow = find(tree.root, 'PressableScale').find((p) =>
-      p.findAllByType('AppText' as never).some((t) => t.props.children === 'Product labels'),
-    );
-    act(() => labelsRow?.props.onPress());
-    expect(navigation.navigate).toHaveBeenCalledWith('PosLabels');
-  });
-
-  it('hides what the role cannot use', () => {
-    mockCan['pos.labels'] = false;
-    mockCan['pos.view'] = false;
+describe('billing tab layout', () => {
+  it('has a New bill / History tab bar instead of a title and no three-dot menu', () => {
     const { tree } = setup();
-    act(() => iconBtn(tree.root, 'ellipsis-horizontal')?.props.onPress());
+    const seg = find(tree.root, 'SegmentedControl')[0];
+    expect(seg?.props.options.map((o: { label: string }) => o.label)).toEqual(['New bill', 'History']);
+    expect(seg?.props.value).toBe('bill');
+    expect(find(tree.root, 'ScreenHeader')).toHaveLength(0);
+    expect(iconBtn(tree.root, 'ellipsis-horizontal')).toBeUndefined();
+    // Sales history / day summary / labels are no longer offered on the counter.
     const labels = actionLabels(tree.root);
     expect(labels).not.toContain('Product labels');
     expect(labels).not.toContain('Sales history');
     expect(labels).not.toContain('Day summary & cash');
-    expect(labels).toContain('Clear bill');
+  });
+
+  it('shows History when its tab is picked', () => {
+    const { tree } = setup();
+    act(() => find(tree.root, 'SegmentedControl')[0]?.props.onChange('history'));
+    expect(find(tree.root, 'SegmentedControl')[0]?.props.value).toBe('history');
+    // The History panel replaces the bill body (no cart rows / charge button).
+    expect(find(tree.root, 'PosSalesPanel')).toHaveLength(1);
+    expect(button(tree.root, 'Hold')).toBeUndefined();
+  });
+
+  it('puts Hold, Charge and Clear bill at the end of the page — not in a sticky footer', () => {
+    const { tree } = setup();
+    expect(find(tree.root, 'KeyboardStickyView')).toHaveLength(0);
+    const scroll = find(tree.root, 'RCTScrollView')[0] ?? tree.root.findAllByProps({ keyboardDismissMode: 'on-drag' })[0];
+    const inScroll = (label: string) =>
+      scroll!.findAll((n) => (n.type as unknown) === 'PrimaryButton' && n.props.label?.startsWith(label)).length > 0;
+    expect(inScroll('Hold')).toBe(true);
+    expect(inScroll('Charge')).toBe(true);
+    expect(actionLabels(tree.root)).toContain('Clear bill');
+  });
+
+  it('empty bill: centred prompt with an Add bill button that opens the scanner', () => {
+    act(() => useRegister.getState().reset());
+    const { tree } = setup();
+    const empty = find(tree.root, 'EmptyState')[0];
+    expect(empty?.props.title).toBe('Start a bill');
+    expect(empty?.props.actionLabel).toBe('Add bill');
+    expect(find(tree.root, 'CodeScannerModal')[0]?.props.visible).toBe(false);
+    act(() => empty?.props.onAction());
+    expect(find(tree.root, 'CodeScannerModal')[0]?.props.visible).toBe(true);
   });
 
   it('a role without pos.sell gets a notice instead of the counter', () => {

@@ -28,3 +28,16 @@ export async function setOrderAcceptance(accepting: boolean): Promise<OrderAccep
     throw normalizeAuthError(e);
   }
 }
+
+/** Turn the store's "auto-accept orders" switch on/off. */
+export async function setAutoAcceptOrders(enabled: boolean): Promise<{ autoAcceptOrders: boolean }> {
+  try {
+    const res = await putJson<{ data: { autoAcceptOrders: boolean } }>(
+      '/retailer/store/auto-accept-orders',
+      { enabled },
+    );
+    return unwrapEnvelope<{ autoAcceptOrders: boolean }>(res);
+  } catch (e) {
+    throw normalizeAuthError(e);
+  }
+}

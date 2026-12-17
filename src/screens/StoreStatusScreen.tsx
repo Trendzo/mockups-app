@@ -188,7 +188,7 @@ export function StoreStatusScreen({ navigation }: ScreenProps<'StoreStatus'>) {
               canOpenCounter={gate.abilities.counterBilling}
               pending={posPending}
               checking={changeRequestsQ.isLoading}
-              onOpenCounter={() => navigation.navigate('Register')}
+              onOpenCounter={() => navigation.navigate('Billing')}
             />
 
             <SectionHeader label="Operations" style={styles.sectionGap} />

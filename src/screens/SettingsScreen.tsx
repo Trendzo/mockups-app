@@ -3,6 +3,7 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import { ListRow, Screen, ScreenHeader, SectionHeader, StatusChip } from '../components';
 import { ScreenProps } from '../navigation/types';
 import { useStoreGate } from '../navigation/useStoreGate';
+import { useRetailerMe } from '../api/onboardingHooks';
 import { usePermissions } from '../utils/usePermission';
 import { spacing } from '../theme/theme';
 
@@ -10,6 +11,12 @@ import { spacing } from '../theme/theme';
 export function SettingsScreen({ navigation }: ScreenProps<'Settings'>) {
   const { can } = usePermissions();
   const gate = useStoreGate();
+  const store = useRetailerMe().data?.store ?? null;
+  // Counter-billing tools only exist once billing is switched on and the store can still sell.
+  const showBilling =
+    store?.posBillingEnabled === true && !(gate.mode === 'restricted' && !gate.abilities.counterBilling);
+  const canSalesHistory = can('pos.view');
+  const canLabels = can('pos.labels');
   // Chat creates and edits product drafts, so it follows the same rule as the product wizard.
   const canUseChatbot = can('listings.create') && can('listings.edit') && gate.abilities.editCatalog;
 
@@ -17,6 +24,36 @@ export function SettingsScreen({ navigation }: ScreenProps<'Settings'>) {
     <Screen edges={['top']}>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <ScreenHeader overline="Account" title="Settings" onBack={() => navigation.goBack()} />
+
+        {showBilling && (canSalesHistory || canLabels) ? (
+          <View style={styles.group}>
+            <SectionHeader label="Billing counter" />
+            {canSalesHistory ? (
+              <ListRow
+                icon="receipt-outline"
+                label="Sales history"
+                hint="Every counter bill, receipts and returns"
+                onPress={() => navigation.navigate('PosSales')}
+              />
+            ) : null}
+            {canSalesHistory ? (
+              <ListRow
+                icon="calculator-outline"
+                label="Day summary & cash"
+                hint="Today's sales, cash drawer and day close"
+                onPress={() => navigation.navigate('RegisterDay')}
+              />
+            ) : null}
+            {canLabels ? (
+              <ListRow
+                icon="pricetag-outline"
+                label="Product labels"
+                hint="Print price and barcode labels"
+                onPress={() => navigation.navigate('PosLabels')}
+              />
+            ) : null}
+          </View>
+        ) : null}
 
         <View style={styles.group}>
           <SectionHeader label="Preferences" />

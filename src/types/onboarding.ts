@@ -144,6 +144,8 @@ export interface Store {
   /** Retailer self-serve online/offline toggle. Future ISO timestamp while
    *  offline (store auto-reopens then); null/absent = online, accepting orders. */
   orderPauseUntil?: string | null;
+  /** "Auto-accept orders": new orders are accepted by the platform on arrival. */
+  autoAcceptOrders?: boolean;
   gstin?: string;
   gstScheme?: GstScheme | null;
   /** 2-digit GST state code (place of supply). */

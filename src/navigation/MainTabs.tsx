@@ -6,6 +6,7 @@ import {
 import { MainBottomNav, MainTab } from '../components';
 import { HomeScreen } from '../screens/HomeScreen';
 import { OrdersScreen } from '../screens/OrdersScreen';
+import { RegisterScreen } from '../screens/RegisterScreen';
 import { CatalogListScreen } from '../screens/CatalogListScreen';
 import { ProfileScreen } from '../screens/ProfileScreen';
 
@@ -15,6 +16,7 @@ const Tab = createBottomTabNavigator();
 // the tab navigation also provides. Cast to satisfy the tab screen signature.
 const Home = HomeScreen as React.ComponentType<object>;
 const Orders = OrdersScreen as React.ComponentType<object>;
+const Billing = RegisterScreen as React.ComponentType<object>;
 const Catalog = CatalogListScreen as React.ComponentType<object>;
 const Profile = ProfileScreen as React.ComponentType<object>;
 
@@ -32,6 +34,7 @@ export function MainTabs() {
     >
       <Tab.Screen name="Home" component={Home} />
       <Tab.Screen name="Orders" component={Orders} />
+      <Tab.Screen name="Billing" component={Billing} />
       <Tab.Screen name="Catalog" component={Catalog} />
       <Tab.Screen name="Profile" component={Profile} />
     </Tab.Navigator>

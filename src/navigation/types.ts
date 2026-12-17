@@ -41,7 +41,7 @@ export type RootStackParamList = {
   // persistent bar). `screen` picks the tab to land on (e.g. the wizard exits
   // to Catalog).
   Main:
-    | { screen?: 'Home' | 'Orders' | 'Catalog' | 'Profile'; params?: { tab?: OrderTab } }
+    | { screen?: 'Home' | 'Orders' | 'Billing' | 'Catalog' | 'Profile'; params?: { tab?: OrderTab } }
     | undefined;
   Home: undefined;
 
@@ -53,8 +53,9 @@ export type RootStackParamList = {
   NotificationSettings: undefined;
   Settings: undefined;
 
-  // Counter billing (POS). The cart lives in the register store.
-  Register: undefined;
+  // Counter billing (POS). The cart lives in the register store. `Billing` is a
+  // bottom tab (New bill · History); the screens below push on top of it.
+  Billing: undefined;
   RegisterPayment: undefined;
   RegisterDay: undefined;
   PosSales: undefined;

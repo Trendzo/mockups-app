@@ -118,7 +118,7 @@ export function PosSaleDetailScreen({ navigation, route }: ScreenProps<'PosSaleD
   const original = originalQ.data ?? null;
   const invoiceNo = sale?.invoice?.invoiceNumber ?? null;
 
-  const newBill = () => navigation.popTo('Register');
+  const newBill = () => navigation.popTo('Main', { screen: 'Billing' });
 
   const header = justCompleted ? (
     <ScreenHeader overline="Billing counter" title={invoiceNo ?? 'Receipt'} />

@@ -47,6 +47,7 @@ export { ToastProvider, useToast } from './Toast';
 export { TwoCardGrid } from './TwoCardGrid';
 export { ScreenHeader } from './ScreenHeader';
 export { IconButton } from './IconButton';
+export { IconToggle } from './IconToggle';
 export { EmptyState } from './EmptyState';
 export { ListRow } from './ListRow';
 export { DetailRow } from './DetailRow';

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Alert, RefreshControl, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { Alert, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   AppText,
@@ -7,6 +7,7 @@ import {
   BlockedStoreBanner,
   Icon,
   IconButton,
+  IconToggle,
   OrderCard,
   Panel,
   PressableScale,
@@ -279,25 +280,51 @@ function StoreHome({ navigation, gate }: ScreenProps<'Home'> & { gate: StoreGate
           overline={greeting()}
           title={storeName}
           right={
-            <IconButton
-              icon="notifications-outline"
-              badge={inbox.unread}
-              onPress={() => navigation.navigate('Notifications')}
-            />
+            <>
+              {store && gate.mode !== 'restricted' ? (
+                <StoreOnlineToggle
+                  online={online}
+                  pending={setAccept.isPending}
+                  reopenAt={reopenAt}
+                  onToggle={toggleOnline}
+                />
+              ) : null}
+              <IconButton
+                icon="notifications-outline"
+                badge={inbox.unread}
+                onPress={() => navigation.navigate('Notifications')}
+              />
+            </>
           }
         />
 
         {/* Why the store is restricted + the way out (resume / appeal / reopen / KYC). */}
         <BlockedStoreBanner gate={gate} onOpen={(target) => navigation.navigate(target)} />
 
-        {store && gate.mode !== 'restricted' ? (
-          <StoreStatusCard
-            online={online}
-            pending={setAccept.isPending}
-            reopenAt={reopenAt}
-            onToggle={toggleOnline}
-          />
-        ) : null}
+        {/* Quick actions */}
+        <View style={styles.section}>
+          <SectionHeader label="Quick actions" />
+          <View style={styles.actionsCard}>
+            {canBill ? (
+              <QuickAction icon="receipt-outline" label="New bill" onPress={() => navigation.navigate('Billing')} />
+            ) : null}
+            {canCreateProducts ? (
+              <QuickAction icon="add-circle-outline" label="Add product" onPress={() => setAddOpen(true)} />
+            ) : null}
+            <QuickAction icon="layers-outline" label="Inventory" onPress={() => navigation.navigate('Inventory')} />
+            <QuickAction icon="wallet-outline" label="Payments" onPress={() => navigation.navigate('Earnings')} />
+            {canBill ? (
+              <QuickAction
+                icon="stats-chart-outline"
+                label="Sales"
+                onPress={() => navigation.navigate(posEnabled ? 'PosSales' : 'Billing')}
+              />
+            ) : null}
+            <QuickAction icon="storefront-outline" label="Store" onPress={() => navigation.navigate('StoreStatus')} />
+            <QuickAction icon="calendar-outline" label="Holidays" onPress={() => navigation.navigate('HolidayCalendar')} />
+            <QuickAction icon="time-outline" label="Pickup slots" onPress={() => navigation.navigate('PickupSlots')} />
+          </View>
+        </View>
 
         {/* Today */}
         <View style={styles.hero}>
@@ -415,31 +442,6 @@ function StoreHome({ navigation, gate }: ScreenProps<'Home'> & { gate: StoreGate
             ))}
           </View>
         ) : null}
-
-        {/* Quick actions */}
-        <View style={styles.section}>
-          <SectionHeader label="Quick actions" />
-          <View style={styles.actionsCard}>
-            {canBill ? (
-              <QuickAction icon="receipt-outline" label="New bill" onPress={() => navigation.navigate('Register')} />
-            ) : null}
-            {canCreateProducts ? (
-              <QuickAction icon="add-circle-outline" label="Add product" onPress={() => setAddOpen(true)} />
-            ) : null}
-            <QuickAction icon="layers-outline" label="Inventory" onPress={() => navigation.navigate('Inventory')} />
-            <QuickAction icon="wallet-outline" label="Payments" onPress={() => navigation.navigate('Earnings')} />
-            {canBill ? (
-              <QuickAction
-                icon="stats-chart-outline"
-                label="Sales"
-                onPress={() => navigation.navigate(posEnabled ? 'PosSales' : 'Register')}
-              />
-            ) : null}
-            <QuickAction icon="storefront-outline" label="Store" onPress={() => navigation.navigate('StoreStatus')} />
-            <QuickAction icon="calendar-outline" label="Holidays" onPress={() => navigation.navigate('HolidayCalendar')} />
-            <QuickAction icon="time-outline" label="Pickup slots" onPress={() => navigation.navigate('PickupSlots')} />
-          </View>
-        </View>
 
         {/* Money */}
         <PressableScale onPress={() => navigation.navigate('Earnings')} toScale={0.98} style={styles.payoutCard}>
@@ -577,21 +579,11 @@ function ClosedHome({ navigation, gate }: ScreenProps<'Home'> & { gate: StoreGat
 }
 
 /**
- * Full-width store online/offline card. Off = store paused for new orders until
- * its next opening window (auto-reopen), with a manual "open early" tap.
- *
- * Deliberately layout-stable: a fixed height and a single-line subtitle mean
- * none of the four states (online / offline / offline-with-reopen / updating)
- * resize the card, so toggling never reflows the page below it. It also carries
- * the offline warning itself — a separate banner appearing and disappearing on
- * each toggle was the biggest source of that shift.
- *
- * The Switch is display-only (`pointerEvents="none"`): the card's press handler
- * is the single source of toggles. Letting the Switch handle its own
- * `onValueChange` too made one tap fire the mutation twice — on, then straight
- * back off.
+ * Icon-only store online/offline toggle for the header (next to the bell).
+ * Offline pause auto-reopens server-side at the next opening time; tapping
+ * while offline reopens early.
  */
-function StoreStatusCard({
+function StoreOnlineToggle({
   online,
   pending,
   reopenAt,
@@ -602,45 +594,21 @@ function StoreStatusCard({
   reopenAt: string | null;
   onToggle: () => void;
 }) {
-  const tint = online ? colors.success : colors.danger;
-  const subtitle = pending
-    ? 'Updating…'
-    : online
-      ? 'Accepting new orders'
-      : reopenAt
-        ? `Paused · opens ${reopenAt}`
-        : 'Paused · tap to reopen';
-
+  const label = online
+    ? 'Store online, accepting orders. Tap to pause.'
+    : reopenAt
+      ? `Store offline, opens ${reopenAt}. Tap to reopen now.`
+      : 'Store offline. Tap to reopen.';
   return (
-    <PressableScale
+    <IconToggle
+      on={online}
       onPress={onToggle}
-      toScale={0.99}
-      haptic={false}
-      style={[styles.statusCard, online ? null : styles.statusCardOffline]}
-    >
-      <View style={[styles.statusIcon, { backgroundColor: tint }]}>
-        <Icon name={online ? 'storefront' : 'pause'} size={18} color={colors.accentInk} />
-      </View>
-      <View style={styles.flex}>
-        <View style={styles.statusTitleRow}>
-          <View style={[styles.dot, { backgroundColor: tint }]} />
-          <AppText variant="bodyMedium" color={colors.ink}>
-            {online ? 'Store online' : 'Store offline'}
-          </AppText>
-        </View>
-        <AppText variant="meta" color={colors.meta} numberOfLines={1}>
-          {subtitle}
-        </AppText>
-      </View>
-      <View pointerEvents="none">
-        <Switch
-          value={online}
-          trackColor={{ false: colors.cardGray, true: colors.success }}
-          thumbColor={colors.surface}
-          ios_backgroundColor={colors.cardGray}
-        />
-      </View>
-    </PressableScale>
+      iconOn="storefront"
+      iconOff="pause"
+      offIconColor={colors.danger}
+      accessibilityLabel={label}
+      pending={pending}
+    />
   );
 }
 
@@ -758,27 +726,6 @@ const styles = StyleSheet.create({
   },
   flex: { flex: 1 },
   section: { gap: spacing.sm },
-  // Fixed height + single-line subtitle: every state renders at exactly this
-  // size, so toggling never shifts the content below.
-  statusCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    height: 72,
-    paddingHorizontal: spacing.md,
-    backgroundColor: colors.surface,
-    borderRadius: radii.card,
-  },
-  statusCardOffline: { backgroundColor: 'rgba(200,140,0,0.12)' },
-  statusIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  statusTitleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-  dot: { width: 8, height: 8, borderRadius: 4 },
   hero: {
     backgroundColor: colors.accent,
     borderRadius: radii.card,

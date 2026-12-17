@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getKyc, getRetailerMe, listChangeRequests } from './onboarding';
-import { setOrderAcceptance } from './storeOps';
+import { setAutoAcceptOrders, setOrderAcceptance } from './storeOps';
 import { RetailerMe } from '../types/onboarding';
 
 /** Stands in for `orderPauseUntil` while a go-offline request is in flight — we
@@ -91,6 +91,34 @@ export function useSetOrderAcceptance() {
           : cur,
       );
     },
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ['retailer-me'] });
+    },
+  });
+}
+
+/**
+ * Flip the store's "auto-accept orders" switch. Optimistic on the cached
+ * /retailer/me so the header toggle holds its new position while in flight.
+ */
+export function useSetAutoAccept() {
+  const qc = useQueryClient();
+  const patch = (value: boolean) =>
+    qc.setQueryData<RetailerMe>(['retailer-me'], (cur) =>
+      cur?.store ? { ...cur, store: { ...cur.store, autoAcceptOrders: value } } : cur,
+    );
+  return useMutation({
+    mutationFn: (enabled: boolean) => setAutoAcceptOrders(enabled),
+    onMutate: async (enabled) => {
+      await qc.cancelQueries({ queryKey: ['retailer-me'] });
+      const previous = qc.getQueryData<RetailerMe>(['retailer-me']);
+      patch(enabled);
+      return { previous };
+    },
+    onError: (_err, _enabled, ctx) => {
+      if (ctx?.previous) qc.setQueryData(['retailer-me'], ctx.previous);
+    },
+    onSuccess: (data) => patch(data.autoAcceptOrders),
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: ['retailer-me'] });
     },

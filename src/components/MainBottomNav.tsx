@@ -8,15 +8,14 @@ import { useStoreGate } from '../navigation/useStoreGate';
 import { useNewOrderAlerts } from '../utils/useNewOrderAlerts';
 import { spacing } from '../theme/theme';
 
-export type MainTab = 'home' | 'orders' | 'catalog' | 'profile';
+export type MainTab = 'home' | 'orders' | 'billing' | 'catalog' | 'profile';
 
 // BottomNav's floating pill is ~62pt tall; the restriction strip floats right above it.
 const NAV_PILL_HEIGHT = 62;
 
 /**
  * The app's persistent bottom nav: Home · Orders · Billing · Catalog · Account.
- * The four top-level pages highlight their tab; Billing is an action that pushes
- * the counter (POS) screen. Orders carries a live count of new orders waiting
+ * All five are real tabs under one persistent bar (Billing = the counter / POS). Orders carries a live count of new orders waiting
  * to be accepted. Pushed detail/form screens use their own back button.
  *
  * A restricted store (paused / suspended / terminated / closed - see storeGate) gets a
@@ -71,7 +70,8 @@ export function MainBottomNav({
             key: 'billing',
             icon: 'receipt-outline',
             label: 'Billing',
-            onPress: () => navigation.navigate('Register'),
+            active: active === 'billing',
+            onPress: () => navigation.navigate('Billing'),
           },
         ]),
     {

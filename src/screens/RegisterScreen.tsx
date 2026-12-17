@@ -20,7 +20,6 @@ import {
   Field,
   Icon,
   IconButton,
-  KeyboardStickyView,
   ListRow,
   Panel,
   PressableScale,
@@ -36,6 +35,7 @@ import {
 } from '../components';
 import type { SegmentOption } from '../components';
 import { ScreenProps } from '../navigation/types';
+import { PosSalesPanel } from './PosSalesScreen';
 import { useChangeRequests, useRetailerMe } from '../api/onboardingHooks';
 import { useRequestPosActivation } from '../api/storeSettingsHooks';
 import { findByCode, getSale, isDiscardUnsupported } from '../api/pos';
@@ -74,8 +74,12 @@ import { gstinError, normalizeGstin } from '../utils/gstin';
 import { usePermissions } from '../utils/usePermission';
 import { colors, radii, spacing, type as typeScale } from '../theme/theme';
 
-type Nav = ScreenProps<'Register'>['navigation'];
-type Sheet = null | 'held' | 'menu' | 'line' | 'bill' | 'customer';
+type Nav = ScreenProps<'Billing'>['navigation'];
+type Sheet = null | 'held' | 'line' | 'bill' | 'customer';
+type BillTab = 'bill' | 'history';
+
+/** Floating bottom nav overlaps the page — leave this much room at the end of scrolling content. */
+const NAV_CLEARANCE = 140;
 
 /**
  * Set once the server answers that it has no "discard a held bill" endpoint (an older backend), so the
@@ -111,19 +115,19 @@ const isStoreInactive = (store: Store | null) =>
   !!store && store.status !== 'active' && store.status !== 'paused';
 
 /**
- * Billing counter: the bill being rung up. Gated on the store's
+ * Billing counter (the Billing tab): New bill · History. The bill being rung up. Gated on the store's
  * `posBillingEnabled` flag — until Trendzo switches it on, this screen
  * explains the feature and lets the retailer request activation.
  */
-export function RegisterScreen({ navigation }: ScreenProps<'Register'>) {
+export function RegisterScreen({ navigation }: ScreenProps<'Billing'>) {
   const meQ = useRetailerMe();
   const store = meQ.data?.store ?? null;
   const { can } = usePermissions();
 
   if (!meQ.data) {
     return (
-      <Screen edges={['top', 'bottom']}>
-        <ScreenHeader overline="Billing counter" title="New bill" onBack={() => navigation.goBack()} />
+      <Screen edges={['top']}>
+        <ScreenHeader overline="Billing counter" title="New bill" />
         {meQ.isError ? (
           <Banner
             tone="danger"
@@ -141,14 +145,14 @@ export function RegisterScreen({ navigation }: ScreenProps<'Register'>) {
   }
 
   if (store?.posBillingEnabled !== true) {
-    return <ActivationView store={store} onBack={() => navigation.goBack()} />;
+    return <ActivationView store={store} />;
   }
 
   // Ringing up a sale needs pos.sell (every default role has it; a custom role might not).
   if (!can('pos.sell')) {
     return (
-      <Screen edges={['top', 'bottom']}>
-        <ScreenHeader overline="Billing counter" title="New bill" onBack={() => navigation.goBack()} />
+      <Screen edges={['top']}>
+        <ScreenHeader overline="Billing counter" title="New bill" />
         <Banner
           tone="warning"
           title="No access to the billing counter"
@@ -173,7 +177,7 @@ function InactiveBanner() {
 }
 
 /** Feature pitch + "Request activation" (a change request Trendzo reviews). */
-function ActivationView({ store, onBack }: { store: Store | null; onBack: () => void }) {
+function ActivationView({ store }: { store: Store | null }) {
   const toast = useToast();
   const crQ = useChangeRequests();
   const request = useRequestPosActivation();
@@ -191,9 +195,9 @@ function ActivationView({ store, onBack }: { store: Store | null; onBack: () => 
     });
 
   return (
-    <Screen edges={['top', 'bottom']}>
+    <Screen edges={['top']}>
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.gateContent}>
-        <ScreenHeader overline="Billing counter" title="Counter billing" onBack={onBack} />
+        <ScreenHeader overline="Billing counter" title="Counter billing" />
         {isStoreInactive(store) ? <InactiveBanner /> : null}
         <View style={styles.activation}>
           <View style={styles.activationIcon}>
@@ -249,7 +253,6 @@ function Counter({ navigation, inactive }: { navigation: Nav; inactive: boolean 
   const billDisc = billDiscountPaise(lines, billMode, billValue);
   const netBeforeBill = lines.reduce((s, l) => s + lineNetPaise(l), 0);
 
-  const { can } = usePermissions();
   const heldQ = useHeldBills();
   const holdQ = useHoldSale();
   const discardQ = useDiscardHeldBill();
@@ -264,6 +267,7 @@ function Counter({ navigation, inactive }: { navigation: Nav; inactive: boolean 
   const busyRef = useRef(false); // same, readable before the re-render (double Enter)
   const [scanOpen, setScanOpen] = useState(false);
 
+  const [tab, setTab] = useState<BillTab>('bill');
   const [sheet, setSheet] = useState<Sheet>(null);
   const [discountLine, setDiscountLine] = useState<CartLine | null>(null);
   const [resumingId, setResumingId] = useState<string | null>(null);
@@ -450,11 +454,6 @@ function Counter({ navigation, inactive }: { navigation: Nav; inactive: boolean 
       ],
     );
 
-  const goTo = (name: 'PosSales' | 'RegisterDay' | 'PosLabels') => {
-    setSheet(null);
-    navigation.navigate(name);
-  };
-
   const openHeld = () => {
     setSheet('held');
     heldQ.refetch();
@@ -473,147 +472,165 @@ function Counter({ navigation, inactive }: { navigation: Nav; inactive: boolean 
     .filter(Boolean)
     .join(' · ');
 
+  const billTabs: SegmentOption<BillTab>[] = [
+    { value: 'bill', label: holdSaleId ? 'Resumed bill' : 'New bill' },
+    { value: 'history', label: 'History' },
+  ];
+  const emptyBill = lines.length === 0 && !searching;
+
   return (
     <Screen edges={['top']}>
-      <ScreenHeader
-        overline="Billing counter"
-        title={holdSaleId ? 'Resumed bill' : 'New bill'}
-        onBack={() => navigation.goBack()}
-        right={
-          <>
-            <IconButton icon="pause-circle-outline" badge={heldQ.data?.length} onPress={openHeld} />
-            <IconButton icon="ellipsis-horizontal" onPress={() => setSheet('menu')} />
-          </>
-        }
-      />
-
-      {inactive ? (
-        <View style={styles.gapTop}>
-          <InactiveBanner />
+      {/* Tab bar replaces the page title: New bill · History. */}
+      <View style={styles.tabRow}>
+        <View style={styles.flex}>
+          <SegmentedControl options={billTabs} value={tab} onChange={setTab} />
         </View>
-      ) : null}
-
-      <View style={styles.searchRow}>
-        <View style={styles.searchBox}>
-          {busy ? (
-            <ActivityIndicator size="small" color={colors.ink} />
-          ) : (
-            <Icon name="search" size={18} color={colors.meta} />
-          )}
-          <TextInput
-            value={query}
-            onChangeText={setQuery}
-            placeholder="Search product, SKU or barcode"
-            placeholderTextColor={colors.inkMuted}
-            autoCapitalize="none"
-            autoCorrect={false}
-            returnKeyType="search"
-            // Keep focus after Enter so a USB/Bluetooth scanner can keep firing.
-            submitBehavior="submit"
-            onSubmitEditing={submitSearch}
-            style={styles.searchInput}
-          />
-          {query ? (
-            <PressableScale onPress={() => setQuery('')} haptic={false} hitSlop={10}>
-              <Icon name="close-circle" size={18} color={colors.inkMuted} />
-            </PressableScale>
-          ) : null}
-        </View>
-        <IconButton icon="barcode-outline" tone="ink" disabled={busy} onPress={() => setScanOpen(true)} />
+        {tab === 'bill' ? (
+          <IconButton icon="pause-circle-outline" badge={heldQ.data?.length} onPress={openHeld} />
+        ) : null}
       </View>
 
-      <ScrollView
-        style={styles.flex}
-        contentContainerStyle={styles.content}
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-        showsVerticalScrollIndicator={false}
-      >
-        {searching ? (
-          <SearchResults
-            term={term}
-            settled={debounced.trim() === term}
-            data={lookupQ.data}
-            fetching={lookupQ.isFetching}
-            error={lookupQ.isError ? lookupQ.error : null}
-            onPick={pick}
-          />
-        ) : null}
+      {tab === 'history' ? (
+        <PosSalesPanel navigation={navigation} bottomInset={NAV_CLEARANCE} />
+      ) : (
+        <>
+          {inactive ? (
+            <View style={styles.gapTop}>
+              <InactiveBanner />
+            </View>
+          ) : null}
 
-        {lines.length === 0 ? (
-          searching ? null : (
-            <EmptyState
-              icon="barcode-outline"
-              title="Start a bill"
-              message="Scan a barcode or search to add items."
-            />
-          )
-        ) : (
-          <>
-            {lines.map((l) => (
-              <CartLineCard
-                key={l.variantId}
-                line={l}
-                onQty={(n) => setQty(l.variantId, n)}
-                onDiscount={() => openLineDiscount(l)}
+          <View style={styles.searchRow}>
+            <View style={styles.searchBox}>
+              {busy ? (
+                <ActivityIndicator size="small" color={colors.ink} />
+              ) : (
+                <Icon name="search" size={18} color={colors.meta} />
+              )}
+              <TextInput
+                value={query}
+                onChangeText={setQuery}
+                placeholder="Search product, SKU or barcode"
+                placeholderTextColor={colors.inkMuted}
+                autoCapitalize="none"
+                autoCorrect={false}
+                returnKeyType="search"
+                // Keep focus after Enter so a USB/Bluetooth scanner can keep firing.
+                submitBehavior="submit"
+                onSubmitEditing={submitSearch}
+                style={styles.searchInput}
               />
-            ))}
+              {query ? (
+                <PressableScale onPress={() => setQuery('')} haptic={false} hitSlop={10}>
+                  <Icon name="close-circle" size={18} color={colors.inkMuted} />
+                </PressableScale>
+              ) : null}
+            </View>
+            <IconButton icon="barcode-outline" tone="ink" disabled={busy} onPress={() => setScanOpen(true)} />
+          </View>
 
-            <ListRow
-              icon="person-outline"
-              label={customerSummary || 'Add customer (optional)'}
-              hint={
-                customerSummary
-                  ? customer.b2b
-                    ? 'B2B — GSTIN on the invoice'
-                    : 'On the receipt'
-                  : 'Walk-in. Add a phone number to send the receipt.'
-              }
-              onPress={() => setSheet('customer')}
-            />
-            <ListRow
-              icon="pricetag-outline"
-              label="Bill discount"
-              hint={
-                billDisc > 0
-                  ? `− ${formatPaise(billDisc)}${billMode === 'percent' ? ` (${billValue}%)` : ''}`
-                  : 'Off the whole bill'
-              }
-              onPress={() => setSheet('bill')}
-            />
-
-            <TotalsPanel
-              quote={quote}
-              fetching={quoteQ.isFetching}
-              error={quoteQ.isError ? quoteQ.error : null}
-              billDiscPaise={billDisc}
-              hasGstin={customer.b2b && !!customer.gstin.trim()}
-              onRetry={() => quoteQ.refetch()}
-            />
-          </>
-        )}
-      </ScrollView>
-
-      <KeyboardStickyView style={styles.footer} minBottom={spacing.sm}>
-        <View style={styles.footerRow}>
-          <PrimaryButton
-            label="Hold"
-            tone="surface"
-            fullWidth={false}
-            style={styles.holdBtn}
-            loading={holdQ.isPending}
-            disabled={!lines.length || inactive}
-            onPress={hold}
-          />
-          <PrimaryButton
-            label={quote ? `Charge ${formatPaise(payable)}` : 'Charge'}
-            tone="accent"
+          <ScrollView
             style={styles.flex}
-            disabled={!quoteCurrent || payable <= 0 || inactive}
-            onPress={() => navigation.navigate('RegisterPayment')}
-          />
-        </View>
-      </KeyboardStickyView>
+            contentContainerStyle={[styles.content, emptyBill ? styles.contentEmpty : null]}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            showsVerticalScrollIndicator={false}
+          >
+            {searching ? (
+              <SearchResults
+                term={term}
+                settled={debounced.trim() === term}
+                data={lookupQ.data}
+                fetching={lookupQ.isFetching}
+                error={lookupQ.isError ? lookupQ.error : null}
+                onPick={pick}
+              />
+            ) : null}
+
+            {lines.length === 0 ? (
+              searching ? null : (
+                // Centred in the free space so the button sits within thumb reach.
+                <EmptyState
+                  icon="barcode-outline"
+                  title="Start a bill"
+                  message="Scan a barcode or search to add items."
+                  actionLabel="Add bill"
+                  onAction={() => setScanOpen(true)}
+                />
+              )
+            ) : (
+              <>
+                {lines.map((l) => (
+                  <CartLineCard
+                    key={l.variantId}
+                    line={l}
+                    onQty={(n) => setQty(l.variantId, n)}
+                    onDiscount={() => openLineDiscount(l)}
+                  />
+                ))}
+
+                <ListRow
+                  icon="person-outline"
+                  label={customerSummary || 'Add customer (optional)'}
+                  hint={
+                    customerSummary
+                      ? customer.b2b
+                        ? 'B2B — GSTIN on the invoice'
+                        : 'On the receipt'
+                      : 'Walk-in. Add a phone number to send the receipt.'
+                  }
+                  onPress={() => setSheet('customer')}
+                />
+                <ListRow
+                  icon="pricetag-outline"
+                  label="Bill discount"
+                  hint={
+                    billDisc > 0
+                      ? `− ${formatPaise(billDisc)}${billMode === 'percent' ? ` (${billValue}%)` : ''}`
+                      : 'Off the whole bill'
+                  }
+                  onPress={() => setSheet('bill')}
+                />
+
+                <TotalsPanel
+                  quote={quote}
+                  fetching={quoteQ.isFetching}
+                  error={quoteQ.isError ? quoteQ.error : null}
+                  billDiscPaise={billDisc}
+                  hasGstin={customer.b2b && !!customer.gstin.trim()}
+                  onRetry={() => quoteQ.refetch()}
+                />
+
+                {/* End of the page (not sticky): hold / charge, then clear. */}
+                <View style={styles.footerRow}>
+                  <PrimaryButton
+                    label="Hold"
+                    tone="surface"
+                    fullWidth={false}
+                    style={styles.holdBtn}
+                    loading={holdQ.isPending}
+                    disabled={!lines.length || inactive}
+                    onPress={hold}
+                  />
+                  <PrimaryButton
+                    label={quote ? `Charge ${formatPaise(payable)}` : 'Charge'}
+                    tone="accent"
+                    style={styles.flex}
+                    disabled={!quoteCurrent || payable <= 0 || inactive}
+                    onPress={() => navigation.navigate('RegisterPayment')}
+                  />
+                </View>
+                <PressableScale onPress={clearBill} haptic={false} hitSlop={8} style={styles.clearLink}>
+                  <Icon name="trash-outline" size={16} color={colors.danger} />
+                  <AppText variant="bodyMedium" color={colors.danger}>
+                    Clear bill
+                  </AppText>
+                </PressableScale>
+              </>
+            )}
+          </ScrollView>
+        </>
+      )}
 
       {/* Held bills */}
       <BottomSheet visible={sheet === 'held'} onClose={closeSheet}>
@@ -647,26 +664,6 @@ function Counter({ navigation, inactive }: { navigation: Nav; inactive: boolean 
               ))}
             </ScrollView>
           )}
-          <PrimaryButton label="Close" tone="surface" onPress={closeSheet} />
-        </SheetSurface>
-      </BottomSheet>
-
-      {/* More */}
-      <BottomSheet visible={sheet === 'menu'} onClose={closeSheet}>
-        <SheetSurface style={styles.sheet}>
-          <SheetTitle title="Billing counter" />
-          {can('pos.view') ? (
-            <SheetAction icon="receipt-outline" label="Sales history" onPress={() => goTo('PosSales')} />
-          ) : null}
-          {can('pos.view') ? (
-            <SheetAction icon="calculator-outline" label="Day summary & cash" onPress={() => goTo('RegisterDay')} />
-          ) : null}
-          {can('pos.labels') ? (
-            <SheetAction icon="pricetag-outline" label="Product labels" onPress={() => goTo('PosLabels')} />
-          ) : null}
-          {lines.length || holdSaleId ? (
-            <SheetAction icon="trash-outline" label="Clear bill" danger onPress={clearBill} />
-          ) : null}
           <PrimaryButton label="Close" tone="surface" onPress={closeSheet} />
         </SheetSurface>
       </BottomSheet>
@@ -1312,7 +1309,7 @@ const styles = StyleSheet.create({
   strike: { textDecorationLine: 'line-through' },
 
   // Activation gate
-  gateContent: { paddingBottom: spacing.xl, gap: spacing.md },
+  gateContent: { paddingBottom: NAV_CLEARANCE, gap: spacing.md },
   activation: {
     backgroundColor: colors.surface,
     borderRadius: radii.card,
@@ -1353,7 +1350,17 @@ const styles = StyleSheet.create({
   thumbEmpty: { backgroundColor: colors.canvas, alignItems: 'center', justifyContent: 'center' },
 
   // Bill
-  content: { paddingTop: spacing.md, paddingBottom: spacing.xl, gap: spacing.sm },
+  tabRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingTop: spacing.md },
+  content: { paddingTop: spacing.md, paddingBottom: NAV_CLEARANCE, gap: spacing.sm },
+  // Empty bill: fill the page and centre the prompt + button.
+  contentEmpty: { flexGrow: 1, justifyContent: 'center' },
+  clearLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.xs,
+    paddingVertical: spacing.sm,
+  },
   lineCard: {
     backgroundColor: colors.surface,
     borderRadius: radii.card,
@@ -1364,8 +1371,7 @@ const styles = StyleSheet.create({
   lineBottom: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   discountLink: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: spacing.xs },
 
-  footer: { paddingTop: spacing.md, borderTopWidth: 1, borderTopColor: colors.hairline },
-  footerRow: { flexDirection: 'row', gap: spacing.sm },
+  footerRow: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.xs },
   // Fixed minimum widths: the spinner that replaces the label while loading
   // would otherwise shrink the button and shift its neighbours.
   holdBtn: { paddingHorizontal: spacing.lg, minWidth: 104 },

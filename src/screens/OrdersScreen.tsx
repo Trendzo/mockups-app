@@ -15,6 +15,7 @@ import {
   FilterChips,
   Icon,
   IconButton,
+  IconToggle,
   OrderCard,
   PressableScale,
   PrimaryButton,
@@ -26,6 +27,7 @@ import { ScreenProps } from '../navigation/types';
 import { useActiveOrders, useFinishedOrders, useOrderAction } from '../api/ordersHooks';
 import { useIssuesAwaitingStore } from '../api/issuesHooks';
 import { useInbox } from '../api/notifications';
+import { useRetailerMe, useSetAutoAccept } from '../api/onboardingHooks';
 import { errorMessage } from '../api/request';
 import { DELIVERY_LABEL, DeliveryMethod, ORDER_TABS, OrderRow, OrderTab } from '../types/orders';
 import { matchesOrderSearch, sortForTab } from '../utils/orders';
@@ -125,7 +127,6 @@ export function OrdersScreen({ navigation, route }: ScreenProps<'Orders'>) {
     for (const t of ORDER_TABS) c[t.key] = active.filter((o) => t.statuses.includes(o.status)).length;
     return c;
   }, [active]);
-  const pendingReturns = useMemo(() => active.filter((o) => o.hasPendingReturn).length, [active]);
 
   const rows = useMemo(() => {
     const inTab = loaded.filter((o) => statuses.includes(o.status));
@@ -171,6 +172,24 @@ export function OrdersScreen({ navigation, route }: ScreenProps<'Orders'>) {
   }));
 
   const canAccept = can('orders.accept');
+
+  // Auto-accept: the platform accepts each new order the moment it arrives. Only
+  // affects orders placed after the switch — ones already under "New" stay manual.
+  const store = useRetailerMe().data?.store ?? null;
+  const autoAccept = !!store?.autoAcceptOrders;
+  const setAuto = useSetAutoAccept();
+  const toggleAutoAccept = () => {
+    if (setAuto.isPending) return;
+    const next = !autoAccept;
+    setAuto.mutate(next, {
+      onSuccess: () =>
+        toast.show(
+          next ? 'Auto-accept on — new orders are accepted automatically' : 'Auto-accept off — accept orders by hand',
+          next ? 'success' : 'info',
+        ),
+      onError: (e) => toast.show(errorMessage(e, 'Could not update auto-accept'), 'error'),
+    });
+  };
   const narrowing = showDone && (search.trim().length > 0 || filtersActive);
 
   return (
@@ -180,11 +199,18 @@ export function OrdersScreen({ navigation, route }: ScreenProps<'Orders'>) {
         title="Orders"
         right={
           <>
-            {can('returns.view') ? (
-              <IconButton
-                icon="return-down-back-outline"
-                badge={pendingReturns}
-                onPress={() => navigation.navigate('Returns')}
+            {canAccept && store ? (
+              <IconToggle
+                on={autoAccept}
+                onPress={toggleAutoAccept}
+                iconOn="flash"
+                iconOff="flash-off"
+                accessibilityLabel={
+                  autoAccept
+                    ? 'Auto-accept on. New orders are accepted automatically. Tap to turn off.'
+                    : 'Auto-accept off. Tap to accept new orders automatically.'
+                }
+                pending={setAuto.isPending}
               />
             ) : null}
             {canViewIssues ? (

@@ -50,8 +50,20 @@ function rangeBounds(range: Range, today: Date): { from: string; to: string } {
 
 const money = (p: number) => (p < 0 ? `− ${formatPaise(-p)}` : formatPaise(p));
 
-/** Counter sales history: by day range, searchable by invoice number. */
-export function PosSalesScreen({ navigation }: ScreenProps<'PosSales'>) {
+type SalesNav = { navigate: (name: 'PosSaleDetail', params: { id: string }) => void };
+
+/**
+ * Counter sales history list: by day range, searchable by invoice number. Rendered
+ * both as the standalone Sales screen and as the History tab on the Billing tab.
+ */
+export function PosSalesPanel({
+  navigation,
+  bottomInset,
+}: {
+  navigation: SalesNav;
+  /** Extra scroll padding at the end — set when a floating bottom bar overlaps the list. */
+  bottomInset?: number;
+}) {
   const { can } = usePermissions();
   const [range, setRange] = useState<Range>('today');
   const [search, setSearch] = useState('');
@@ -71,27 +83,17 @@ export function PosSalesScreen({ navigation }: ScreenProps<'PosSales'>) {
 
   if (!can('pos.view')) {
     return (
-      <Screen edges={['top', 'bottom']}>
-        <ScreenHeader overline="Billing counter" title="Sales" onBack={() => navigation.goBack()} />
-        <Banner
-          tone="warning"
-          title="No access to sales history"
-          message="Your role can't view counter sales. Ask the owner to enable it."
-          style={styles.gapTop}
-        />
-      </Screen>
+      <Banner
+        tone="warning"
+        title="No access to sales history"
+        message="Your role can't view counter sales. Ask the owner to enable it."
+        style={styles.gapTop}
+      />
     );
   }
 
   return (
-    <Screen edges={['top']}>
-      <ScreenHeader
-        overline="Billing counter"
-        title="Sales"
-        onBack={() => navigation.goBack()}
-        right={<IconButton icon="add" tone="ink" onPress={() => navigation.popTo('Register')} />}
-      />
-
+    <View style={styles.flex}>
       <FilterChips options={RANGES} value={range} onChange={setRange} style={styles.chips} />
 
       <View style={styles.searchBox}>
@@ -128,7 +130,7 @@ export function PosSalesScreen({ navigation }: ScreenProps<'PosSales'>) {
         <FlatList
           data={rows}
           keyExtractor={(r) => r.id}
-          contentContainerStyle={styles.list}
+          contentContainerStyle={[styles.list, bottomInset != null ? { paddingBottom: bottomInset } : null]}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
@@ -175,6 +177,21 @@ export function PosSalesScreen({ navigation }: ScreenProps<'PosSales'>) {
           )}
         />
       )}
+    </View>
+  );
+}
+
+/** Counter sales history as its own screen (Account → Counter sales). */
+export function PosSalesScreen({ navigation }: ScreenProps<'PosSales'>) {
+  return (
+    <Screen edges={['top']}>
+      <ScreenHeader
+        overline="Billing counter"
+        title="Sales"
+        onBack={() => navigation.goBack()}
+        right={<IconButton icon="add" tone="ink" onPress={() => navigation.popTo('Main', { screen: 'Billing' })} />}
+      />
+      <PosSalesPanel navigation={navigation} />
     </Screen>
   );
 }
