@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { ProductCopy } from '../types/api';
 import { Listing, ListingPolicy, VariantGroup } from '../types/catalog';
-import { paiseToRupeeInput } from '../utils/money';
+import { paiseToRupeeInput, sellingPriceToInput } from '../utils/money';
 import { htmlToEditableText } from '../utils/richText';
 
 /**
@@ -274,7 +274,7 @@ function seedFromListing(listing: Listing): Partial<ProductDraftState> {
       single = {
         sku: v.sku ?? '',
         size: v.attributes?.size ?? v.attributesLabel ?? '',
-        price: paiseToRupeeInput(v.pricePaise),
+        price: sellingPriceToInput(v.pricePaise),
         mrp: paiseToRupeeInput(v.compareAtPrice ?? null),
         stock: String(v.stock ?? 0),
         imageUrls: v.imageUrls ?? [],
@@ -283,21 +283,23 @@ function seedFromListing(listing: Listing): Partial<ProductDraftState> {
     }
     if (pending?.single) single = { ...single, ...pending.single };
   } else {
+    // A price-0 variant is a draft's unpriced placeholder, not a colour row the retailer made.
+    const realVariants = variants.filter((v) => v.pricePaise > 0);
     const sorted = [...groups]
-      .filter((g) => !g.isDefault || variants.some((v) => v.groupId === g.id) || !pending?.colors?.length)
+      .filter((g) => !g.isDefault || realVariants.some((v) => v.groupId === g.id) || !pending?.colors?.length)
       .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
     colors = sorted.map((g: VariantGroup) => ({
       id: lid(),
       name: g.name === 'Default' ? '' : g.name,
       colorHex: g.colorHex ?? undefined,
       serverGroupId: g.id,
-      sizes: variants
+      sizes: realVariants
         .filter((v) => v.groupId === g.id)
         .map((v) => ({
           id: lid(),
           size: v.attributes?.size ?? v.attributesLabel ?? '',
           sku: v.sku ?? '',
-          price: paiseToRupeeInput(v.pricePaise),
+          price: sellingPriceToInput(v.pricePaise),
           mrp: paiseToRupeeInput(v.compareAtPrice ?? null),
           stock: String(v.stock ?? 0),
           imageUrls: v.imageUrls ?? [],
@@ -342,7 +344,7 @@ function seedFromListing(listing: Listing): Partial<ProductDraftState> {
     categoryId: listing.categoryId,
     genders,
     gallery: listing.galleryUrls ?? [],
-    basePrice: pending?.basePrice ?? (v0 ? paiseToRupeeInput(v0.pricePaise) : ''),
+    basePrice: pending?.basePrice ?? (v0 ? sellingPriceToInput(v0.pricePaise) : ''),
     baseMrp: pending?.baseMrp ?? (v0 ? paiseToRupeeInput(v0.compareAtPrice ?? null) : ''),
     variantMode,
     single,

@@ -313,7 +313,7 @@ function VariantRow({ variant, onPress }: { variant: Variant; onPress: () => voi
         </AppText>
         <View style={styles.priceLine}>
           <AppText variant="meta" color={colors.ink}>
-            {formatPaise(variant.pricePaise)}
+            {variant.pricePaise > 0 ? formatPaise(variant.pricePaise) : 'Price not set'}
           </AppText>
           {variant.compareAtPrice ? (
             <AppText variant="meta" color={colors.meta} style={styles.strike}>

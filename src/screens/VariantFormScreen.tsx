@@ -26,7 +26,7 @@ import {
   patchVariant,
   setDefaultVariant,
 } from '../api/catalogManagement';
-import { paiseToRupeeInput, parseRupeesToPaise } from '../utils/money';
+import { paiseToRupeeInput, parseRupeesToPaise, sellingPriceToInput } from '../utils/money';
 import { colors, radii, spacing } from '../theme/theme';
 
 export function VariantFormScreen({ navigation, route }: ScreenProps<'VariantForm'>) {
@@ -63,7 +63,7 @@ export function VariantFormScreen({ navigation, route }: ScreenProps<'VariantFor
     if (!isEdit || seeded || !existing) return;
     setLabel(existing.attributesLabel ?? '');
     setSku(existing.sku ?? '');
-    setPrice(paiseToRupeeInput(existing.pricePaise));
+    setPrice(sellingPriceToInput(existing.pricePaise));
     setCompareAt(paiseToRupeeInput(existing.compareAtPrice ?? null));
     setStock(String(existing.stock ?? 0));
     setActive(existing.isActive);

@@ -30,6 +30,11 @@ export function parseRupeesToPaise(input: string): number | null {
   return paise;
 }
 
+/** Selling price for an input field. A price of 0 is a draft's unpriced placeholder variant: show blank, not "0". */
+export function sellingPriceToInput(paise: number | null | undefined): string {
+  return paise != null && paise > 0 ? paiseToRupeeInput(paise) : '';
+}
+
 /** Inverse of parse: paise -> plain editable rupee string ("499.99"). */
 export function paiseToRupeeInput(paise: number | null | undefined): string {
   if (paise == null) return '';

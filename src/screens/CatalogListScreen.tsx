@@ -365,7 +365,8 @@ function ProductRow({
   onPublish?: () => void;
 }) {
   const variants = listing.variants ?? [];
-  const price = variants[0] ? formatPaise(variants[0].pricePaise) : '-';
+  // A price of 0 is a draft's unpriced placeholder variant.
+  const price = variants[0] && variants[0].pricePaise > 0 ? formatPaise(variants[0].pricePaise) : '-';
   const stock = totalStock(listing);
   const thumb = listing.galleryUrls?.[0];
   const swipeRef = useRef<SwipeableMethods>(null);
