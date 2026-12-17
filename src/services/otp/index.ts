@@ -27,6 +27,13 @@ export type OtpConfig = {
   slide?: SlideConfig;
 };
 
+/**
+ * Pin the phone-OTP provider for this build, whatever the backend publishes. `null` follows the
+ * backend (GET /auth/otp-config). The backend must still accept the pinned provider's tokens
+ * (OTP_ACCEPT_LEGACY_MSG91=true while it runs Slide).
+ */
+export const otpPin: { force: OtpProvider | null } = { force: 'msg91' };
+
 const CACHE_KEY = 'trendzo.otp-config.v1';
 const CONFIG_TIMEOUT_MS = 4000;
 const MSG91_DEFAULT: OtpConfig = {
@@ -91,7 +98,8 @@ export function useOtp(fetchConfig: () => Promise<OtpConfig>): OtpSession {
 
   const getConfig = useCallback(() => {
     if (!cfgPromise.current) {
-      cfgPromise.current = loadOtpConfig(fetchConfig).then((c) => {
+      const load = otpPin.force === 'msg91' ? Promise.resolve(MSG91_DEFAULT) : loadOtpConfig(fetchConfig);
+      cfgPromise.current = load.then((c) => {
         setCfg(c);
         return c;
       });

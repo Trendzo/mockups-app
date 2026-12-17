@@ -31,7 +31,7 @@ jest.mock('@msg91comm/sendotp-react-native', () => ({
   },
 }));
 
-import { loadOtpConfig, resolveProvider, useOtp, type OtpConfig, type OtpSession } from '../src/services/otp';
+import { loadOtpConfig, otpPin, resolveProvider, useOtp, type OtpConfig, type OtpSession } from '../src/services/otp';
 import { slideIdentifier } from '../src/services/otp/slide';
 
 const SLIDE = { baseUrl: 'https://s.test/api', widgetId: 'wgt-1', tokenAuth: 'tok-1' };
@@ -65,6 +65,13 @@ describe('slideIdentifier', () => {
     expect(slideIdentifier('91', '98765 43210')).toBe('+919876543210');
     expect(slideIdentifier('91', '09876543210')).toBe('+919876543210');
     expect(slideIdentifier('91', '919876543210')).toBe('+919876543210');
+  });
+});
+
+describe('build pin', () => {
+  test('a build pinned to MSG91 ignores a Slide config from the backend', async () => {
+    const otp = await mount(async () => slideCfg);
+    expect(otp.current.provider).toBe('msg91');
   });
 });
 
@@ -108,6 +115,9 @@ async function mount(fetchConfig: () => Promise<OtpConfig>) {
 }
 
 describe('useOtp with Slide', () => {
+  beforeEach(() => { otpPin.force = null; });
+  afterEach(() => { otpPin.force = 'msg91'; });
+
   test('send -> resend -> verify use the public endpoints and return the tagged token', async () => {
     const otp = await mount(async () => slideCfg);
     expect(otp.current.provider).toBe('slide');
