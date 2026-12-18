@@ -78,10 +78,16 @@ export type ProductChatAction =
   | {
     type: 'grid'; sizes: string[]; priceRupees: number; mrpRupees?: number;
     stock: number | Record<string, Record<string, number>>;
+  }
+  /** The variant builder: the complete colour × size set. Anything not listed is removed from the product. */
+  | {
+    type: 'variants';
+    colors: Array<{ name: string; hex?: string; imageUrls?: string[] }>;
+    rows: Array<{ color: string; size: string; priceRupees: number; mrpRupees?: number; stock: number }>;
   };
 export type ProductChatChip = { id: string; label: string; action: ProductChatAction };
 export type ProductChatPromptKind =
-  | 'photos' | 'choice' | 'text' | 'number' | 'list' | 'confirm' | 'review' | 'detected' | 'variantGrid';
+  | 'photos' | 'choice' | 'text' | 'number' | 'list' | 'confirm' | 'review' | 'detected' | 'variantGrid' | 'live';
 export type DetectedRow = { key: string; label: string; value: string; ai: boolean; editField: string | null };
 export type DetectedColor = { name: string; hex: string | null; heroUrl: string | null; photoCount: number };
 /** What the assistant read from the photos, for the "here is what I found" card. */
@@ -91,7 +97,11 @@ export type DetectedSpec = {
   leftoverUrls?: string[];
 };
 export type GridSpec = {
-  colors: Array<{ name: string; hex: string | null }>;
+  colors: Array<{ name: string; hex: string | null; photos: string[] }>;
+  /** Every photo on the draft, so a colour can be given its own. */
+  galleryUrls: string[];
+  /** Saved or staged values per colour and size ('' = no colour / no size). */
+  cells: Array<{ color: string; size: string; priceRupees: number; mrpRupees: number | null; stock: number }>;
   sizeOptions: string[];
   selectedSizes: string[];
   priceRupees: number | null;
@@ -134,6 +144,9 @@ export type ProductChatSession = {
   listingId: string | null;
   messages: ProductChatMessage[];
   isPublished: boolean;
+  /** Published: the chat stays open and edits wait for "Update live product". */
+  live?: boolean;
+  pending?: { count: number; summary: string[] } | null;
   lastTurnSucceeded: boolean | null;
   readiness: ProductReadiness | null;
   mockupJob: ProductChatMockupJob | null;
@@ -156,6 +169,10 @@ export const sendProductChatMessage = (id: string, body: {
 }) => req<ProductChatSession>(() => http.post(`/retailer/product-chat/sessions/${id}/messages`, body));
 export const publishProductChat = (id: string) =>
   req<ProductChatSession>(() => http.post(`/retailer/product-chat/sessions/${id}/publish`));
+export const applyProductChatChanges = (id: string) =>
+  req<ProductChatSession>(() => http.post(`/retailer/product-chat/sessions/${id}/changes/apply`));
+export const discardProductChatChanges = (id: string) =>
+  req<ProductChatSession>(() => http.post(`/retailer/product-chat/sessions/${id}/changes/discard`));
 
 /** What the voice endpoint returns: an EDITABLE transcript. Nothing is saved to the draft by this call. */
 export type VoiceTranscript = { text: string; language: 'en' | 'hi' | 'hinglish' | 'other' };

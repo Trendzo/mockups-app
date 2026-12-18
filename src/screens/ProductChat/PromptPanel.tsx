@@ -13,6 +13,8 @@ type Props = {
   onSkipAll: () => void;
   /** Offered while the draft has no photos yet, so details can come first and photos whenever. */
   onAddPhotos?: () => void;
+  /** Screen-level shortcuts (Studio photos, Add another product) shown after the server's chips. */
+  extra?: Array<{ label: string; onPress: () => void }>;
 };
 
 /**
@@ -20,8 +22,8 @@ type Props = {
  * conversation around. A tap is sent as an action: the server applies it directly, so it is
  * instant and can never be misheard.
  */
-export function PromptPanel({ prompt, disabled, onChip, onBrowse, onSkip, onSkipAll, onAddPhotos }: Props) {
-  const any = prompt.chips.length > 0 || !!prompt.browse || prompt.allowSkip || !!onAddPhotos;
+export function PromptPanel({ prompt, disabled, onChip, onBrowse, onSkip, onSkipAll, onAddPhotos, extra = [] }: Props) {
+  const any = prompt.chips.length > 0 || extra.length > 0 || !!prompt.browse || prompt.allowSkip || !!onAddPhotos;
   if (!any) return null;
   return (
     <View style={disabled ? styles.disabled : undefined} pointerEvents={disabled ? 'none' : 'auto'}>
@@ -35,6 +37,7 @@ export function PromptPanel({ prompt, disabled, onChip, onBrowse, onSkip, onSkip
         ) : null}
         {prompt.allowSkip ? <Chip label="Skip" onPress={onSkip} /> : null}
         {prompt.canSkipAll ? <Chip label="Skip all, review now" onPress={onSkipAll} /> : null}
+        {extra.map(item => <Chip key={item.label} label={item.label} onPress={item.onPress} />)}
       </ScrollView>
     </View>
   );

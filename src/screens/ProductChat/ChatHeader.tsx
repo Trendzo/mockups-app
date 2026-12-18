@@ -42,13 +42,20 @@ function StudioButton({ job, onPress }: { job: ProductChatMockupJob | null; onPr
       </PressableScale>
     );
   }
+  if (state === 'idle') {
+    return (
+      <PressableScale onPress={onPress} accessibilityRole="button" accessibilityLabel="Make studio photos" style={styles.pill}>
+        <Icon name="sparkles-outline" size={18} color={colors.ink} />
+        <AppText variant="meta" color={colors.ink}>Studio photos</AppText>
+      </PressableScale>
+    );
+  }
   const map = {
-    idle: { icon: 'sparkles-outline', tint: undefined, color: colors.ink, label: 'Add studio photos' },
     stalled: { icon: 'time-outline', tint: '#FFF6E0', color: '#5E4306', label: 'Studio photos are taking longer than usual' },
     failed: { icon: 'alert-circle-outline', tint: '#FDECEC', color: '#7A1F1F', label: 'Studio photos could not be made' },
     ready: { icon: 'checkmark', tint: colors.success, color: colors.accentInk, label: 'Studio photos are ready' },
   } as const;
-  const m = map[state as Exclude<StudioState, 'working'>];
+  const m = map[state as Exclude<StudioState, 'working' | 'idle'>];
   return (
     <RoundButton onPress={onPress} label={m.label} tint={m.tint}>
       <Icon name={m.icon} size={20} color={m.color} />

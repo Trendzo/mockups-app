@@ -34,8 +34,10 @@ function Progress({ done, total }: { done: number; total: number }) {
  * The always-visible lane: what the product looks like right now, and what is still missing.
  * Each missing item is a tap that asks the question here in the chat, never a trip to a form.
  */
-export function DraftHeader({ draft, blockers, disabled, onMissing, onOpenEditor }: {
+export function DraftHeader({ draft, blockers, disabled, live, onMissing, onOpenEditor }: {
   draft: ProductChatDraft;
+  /** The product is published: show a Live badge instead of the publish checklist. */
+  live?: boolean;
   /** Reasons the server will refuse to publish that are not a missing field (e.g. studio photos waiting for review). */
   blockers: string[];
   disabled: boolean;
@@ -68,7 +70,8 @@ export function DraftHeader({ draft, blockers, disabled, onMissing, onOpenEditor
           <AppText variant="meta" color={colors.meta} numberOfLines={1}>
             {facts || summary || `${draft.photoCount} photo${draft.photoCount === 1 ? '' : 's'}`}
           </AppText>
-          <Progress done={draft.progress.done} total={draft.progress.total} />
+          {live ? <AppText variant="meta" color={colors.success}>● Live</AppText>
+            : <Progress done={draft.progress.done} total={draft.progress.total} />}
         </View>
         <Icon name={open ? 'chevron-up' : 'chevron-down'} size={18} color={colors.meta} />
       </PressableScale>
@@ -121,6 +124,10 @@ export function DraftHeader({ draft, blockers, disabled, onMissing, onOpenEditor
               <AppText variant="meta" color={colors.ink}>{m.label}</AppText>
             </PressableScale>
           ))}
+        </View>
+      ) : live ? (
+        <View style={styles.ready}>
+          <AppText variant="meta" color={colors.success}>Live. Tell me what to change; it goes live when you confirm.</AppText>
         </View>
       ) : blockers.length ? (
         <View style={styles.blocked}>

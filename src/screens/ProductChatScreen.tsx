@@ -3,10 +3,10 @@ import {
   ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View,
 } from 'react-native';
 import { launchCamera } from 'react-native-image-picker';
-import { AppText, Banner, PrimaryButton, Screen } from '../components';
+import { Banner, Screen } from '../components';
 import type { ScreenProps } from '../navigation/types';
 import {
-  adoptProductChatMockups, createProductChat, discardProductChatMockups,
+  adoptProductChatMockups, applyProductChatChanges, createProductChat, discardProductChatChanges, discardProductChatMockups,
   generateProductChatMockups, getProductChat, listProductChats, publishProductChat,
   sendProductChatMessage, type DraftMissing, type ProductChatAction, type ProductChatChip, type ProductChatSession,
 } from '../api/catalogManagement';
@@ -20,7 +20,7 @@ import {
   pickAndUploadWithPreviews, uploadLocalWithPreview, type UploadedPhoto,
 } from './ProductWizard/pickImages';
 import { BrowseSheet } from './ProductChat/BrowseSheet';
-import { Composer, useBottomSpace } from './ProductChat/Composer';
+import { Composer } from './ProductChat/Composer';
 import { MessageList } from './ProductChat/MessageList';
 import { ChatHeader } from './ProductChat/ChatHeader';
 import { DetectedCard } from './ProductChat/DetectedCard';
@@ -30,13 +30,14 @@ import { rememberPreview } from './ProductChat/Photo';
 import { ProductsSheet, sessionTitle } from './ProductChat/ProductsSheet';
 import { PromptPanel } from './ProductChat/PromptPanel';
 import { ReadyCard } from './ProductChat/ReadyCard';
+import { PendingBar } from './ProductChat/PendingBar';
 import { StudioSheet } from './ProductChat/StudioSheet';
-import { VariantGrid } from './ProductChat/VariantGrid';
+import { VariantBuilder } from './ProductChat/VariantBuilder';
 import { useVoiceRecorder } from './ProductChat/useVoiceRecorder';
 
 const MAX_PHOTOS = 20;
 
-type Busy = 'loading' | 'sending' | 'uploading' | 'publishing' | 'generating' | 'adopting' | 'discarding' | null;
+type Busy = 'loading' | 'sending' | 'uploading' | 'publishing' | 'generating' | 'adopting' | 'discarding' | 'applying' | null;
 
 export function ProductChatScreen({ navigation }: ScreenProps<'ProductChat'>) {
   const scroll = useRef<ScrollView>(null);
@@ -83,10 +84,10 @@ export function ProductChatScreen({ navigation }: ScreenProps<'ProductChat'>) {
         const sessions = await listProductChats();
         if (!mounted) return;
         setRecent(sessions);
-        // One chat per product: reopen the latest unfinished one, or start a fresh chat so a
-        // published product's conversation is never reused for the next one.
-        const unfinished = sessions.find(item => !item.isPublished);
-        setSession(unfinished ? await getProductChat(unfinished.id) : await createProductChat());
+        // One chat per product, and a chat never closes: reopen the most recent one (live or not),
+        // or start a fresh chat when there is none. New products start from the products list.
+        const latest = sessions[0];
+        setSession(latest ? await getProductChat(latest.id) : await createProductChat());
       } catch (e) {
         if (mounted) setError(errorMessage(e));
       } finally {
@@ -114,7 +115,7 @@ export function ProductChatScreen({ navigation }: ScreenProps<'ProductChat'>) {
     setSelectedMockups(job?.status === 'ready' ? job.outputUrls : []);
   }, [session?.mockupJob]);
 
-  const published = !!session?.isPublished;
+  const live = !!session?.isPublished;
 
   const start = async () => {
     if (busyRef.current) return;
@@ -171,7 +172,7 @@ export function ProductChatScreen({ navigation }: ScreenProps<'ProductChat'>) {
    * action (the server applies it without the model), and leaves anything typed alone.
    */
   const turn = async (args: { text: string; action?: ProductChatAction; imageUrls?: string[] }) => {
-    if (busyRef.current || published) return;
+    if (busyRef.current) return;
     const imageUrls = args.imageUrls ?? (args.action ? [] : photos);
     const message = args.text.trim();
     if (!message && !imageUrls.length && !args.action) return;
@@ -202,7 +203,7 @@ export function ProductChatScreen({ navigation }: ScreenProps<'ProductChat'>) {
 
   /** Upload photos from `pick`; on the photos question they are sent straight away, otherwise staged. */
   const addPhotos = async (pick: (room: number) => Promise<UploadedPhoto[]>) => {
-    if (busyRef.current || published) return;
+    if (busyRef.current) return;
     const room = MAX_PHOTOS - photos.length;
     if (room <= 0) { setError(`You can add up to ${MAX_PHOTOS} photos.`); return; }
     setBusy('uploading');
@@ -238,7 +239,7 @@ export function ProductChatScreen({ navigation }: ScreenProps<'ProductChat'>) {
   });
 
   const tapChip = (chip: ProductChatChip) => turn({ text: chip.label, action: chip.action });
-  const answerGrid = (action: Extract<ProductChatAction, { type: 'grid' }>, label: string) =>
+  const answerVariants = (action: Extract<ProductChatAction, { type: 'variants' }>, label: string) =>
     turn({ text: label, action });
   const editField = (field: string) => turn({ text: `Change ${field}`, action: { type: 'edit', field } });
   const fixMissing = (item: DraftMissing) => {
@@ -265,6 +266,24 @@ export function ProductChatScreen({ navigation }: ScreenProps<'ProductChat'>) {
       setError(errorMessage(e));
       try { setSession(await getProductChat(session.id)); } catch { /* Keep last known state. */ }
     } finally { setBusy(null); }
+  };
+
+  const applyChanges = async () => {
+    if (!session || busyRef.current) return;
+    setBusy('applying');
+    setError(null);
+    try { setSession(await applyProductChatChanges(session.id)); }
+    catch (e) { setError(errorMessage(e)); }
+    finally { setBusy(null); }
+  };
+
+  const discardChanges = async () => {
+    if (!session || busyRef.current) return;
+    setBusy('applying');
+    setError(null);
+    try { setSession(await discardProductChatChanges(session.id)); }
+    catch (e) { setError(errorMessage(e)); }
+    finally { setBusy(null); }
   };
 
   const generate = (mode: 'without_model' | 'with_model', modelGender?: 'her' | 'him') => {
@@ -316,19 +335,25 @@ export function ProductChatScreen({ navigation }: ScreenProps<'ProductChat'>) {
   const prompt = session?.prompt ?? null;
   const placeholder = prompt?.hint ?? (!voice.available ? 'Type your answer…' : 'Type or tap the mic');
   const lastIsAssistant = session?.messages.at(-1)?.role === 'assistant';
-  const bottomSpace = useBottomSpace();
   const draft = session?.draft ?? null;
   // The draft card below carries the product's name; the header stays short so its buttons have room.
   const headerTitle = 'Add a product';
-  const headerSubtitle = published ? 'Live' : 'Products · Beta';
-  const showStudio = !published && (!!session?.mockupJob || (canGenerateMockups && !!draft && draft.photoCount > 0));
+  const headerSubtitle = live ? 'Live' : 'Products · Beta';
+  const showStudio = !!session?.mockupJob || (canGenerateMockups && !!draft && draft.photoCount > 0);
   const emptyStart = !!prompt && prompt.kind === 'photos' && !draft?.photoCount && (session?.messages.length ?? 0) <= 1;
-  const showPrompt = !!prompt && !published && lastIsAssistant && !pending;
+  const showPrompt = !!prompt && lastIsAssistant && !pending;
   const thinking = busy === 'sending' ? (pending?.imageUrls.length ? 'Reading your photos…' : 'Thinking…') : null;
   // Server-side reasons publishing is refused that are not a missing field (e.g. studio photos awaiting review).
   const blockers = session?.readiness && !session.readiness.canPublish
     ? session.readiness.publishIssues.map(issue => issue.message) : [];
-  const ready = !!session?.readiness?.canPublish && !published && (!prompt || prompt.kind === 'review');
+  const ready = !!session?.readiness?.canPublish && !live && (!prompt || prompt.kind === 'review');
+  const studioShortcut = canGenerateMockups && !!draft && draft.photoCount > 0 && !session?.mockupJob
+    ? () => setStudioOpen(true) : undefined;
+  const shortcuts = [
+    ...(studioShortcut && (live || prompt?.kind === 'review') ? [{ label: 'Studio photos', onPress: studioShortcut }] : []),
+    ...(live ? [{ label: 'Add another product', onPress: () => { void start(); } }] : []),
+  ];
+  const staged = session?.pending ?? null;
 
   return (
     <Screen edges={['top']} padded={false}>
@@ -337,8 +362,8 @@ export function ProductChatScreen({ navigation }: ScreenProps<'ProductChat'>) {
           showStudio={showStudio} onBack={() => navigation.goBack()} onStudio={() => setStudioOpen(true)}
           onProducts={showProducts} />
 
-        {draft && !published ? (
-          <DraftHeader draft={draft} blockers={blockers} disabled={!!busy} onMissing={fixMissing}
+        {draft ? (
+          <DraftHeader draft={draft} blockers={blockers} disabled={!!busy} live={live} onMissing={fixMissing}
             onOpenEditor={() => {
               const id = session?.listingId;
               if (!id) return;
@@ -361,34 +386,33 @@ export function ProductChatScreen({ navigation }: ScreenProps<'ProductChat'>) {
             <DetectedCard prompt={prompt} disabled={!!busy} onChip={tapChip} onEdit={editField} onSplit={splitOff} />
           ) : null}
           {showPrompt && prompt.kind === 'variantGrid' && prompt.grid ? (
-            <VariantGrid key={`${session?.id}-${prompt.grid.colors.map(c => c.name).join('|')}`}
-              grid={prompt.grid} disabled={!!busy} onSubmit={answerGrid} />
+            <VariantBuilder key={`${session?.id}-${prompt.grid.cells.length}-${prompt.grid.colors.map(c => c.name).join('|')}`}
+              grid={prompt.grid} disabled={!!busy} onSubmit={answerVariants} />
           ) : null}
           {ready ? (
-            <ReadyCard draft={draft} busy={busy === 'publishing' ? busy : busy ? 'other' : null} onPublish={publish} />
+            <ReadyCard draft={draft} busy={busy === 'publishing' ? busy : busy ? 'other' : null} onPublish={publish}
+              onStudio={studioShortcut} />
           ) : null}
         </ScrollView>
 
         {showPrompt && prompt.kind !== 'detected' && prompt.kind !== 'photos'
           && !(prompt.kind === 'variantGrid' && prompt.grid) ? (
           <PromptPanel prompt={prompt} disabled={!!busy} onChip={tapChip} onBrowse={setBrowse}
-            onSkip={skip} onSkipAll={skipAll} {...(draft && draft.photoCount === 0 ? { onAddPhotos: fromGallery } : {})} />
+            onSkip={skip} onSkipAll={skipAll} extra={shortcuts}
+            {...(draft && draft.photoCount === 0 ? { onAddPhotos: fromGallery } : {})} />
         ) : null}
 
-        {published ? (
-          <View style={[styles.done, { paddingBottom: bottomSpace }]}>
-            <AppText variant="bodyMedium" color={colors.success}>This product is live.</AppText>
-            <PrimaryButton label="Add another product" onPress={start} loading={busy === 'loading'} />
-          </View>
-        ) : (
-          <Composer text={text} onText={setText} photos={photos}
-            onRemovePhoto={url => setPhotos(items => items.filter(item => item !== url))}
-            busy={!!busy} uploading={busy === 'uploading'} placeholder={placeholder}
-            onGallery={fromGallery} onCamera={fromCamera} onSend={() => turn({ text })}
-            voice={{ state: voice.state, available: voice.available, start: () => { void voice.start(); },
-              stop: () => { void voice.stop(); }, cancel: () => { void voice.cancel(); } }}
-            onOpenSettings={openAppSettings} />
-        )}
+        {live && staged ? (
+          <PendingBar summary={staged.summary} busy={busy === 'applying'} onApply={applyChanges} onDiscard={discardChanges} />
+        ) : null}
+        <Composer text={text} onText={setText} photos={photos}
+          onRemovePhoto={url => setPhotos(items => items.filter(item => item !== url))}
+          busy={!!busy} uploading={busy === 'uploading'}
+          placeholder={live ? 'Tell me what to change…' : placeholder}
+          onGallery={fromGallery} onCamera={fromCamera} onSend={() => turn({ text })}
+          voice={{ state: voice.state, available: voice.available, start: () => { void voice.start(); },
+            stop: () => { void voice.stop(); }, cancel: () => { void voice.cancel(); } }}
+          onOpenSettings={openAppSettings} />
       </KeyboardAvoidingView>
       <StudioSheet visible={studioOpen} onClose={() => setStudioOpen(false)} job={session?.mockupJob ?? null}
         selected={selectedMockups} busy={busy === 'adopting' || busy === 'discarding' ? busy : busy ? 'other' : null}
@@ -405,5 +429,4 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   notice: { paddingHorizontal: spacing.md },
   messages: { paddingHorizontal: spacing.md, paddingBottom: spacing.lg, gap: spacing.md },
-  done: { padding: spacing.md, gap: spacing.sm, backgroundColor: colors.surface, borderTopWidth: 1, borderTopColor: colors.hairline },
 });
