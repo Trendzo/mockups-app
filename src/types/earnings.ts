@@ -23,7 +23,7 @@ export interface UpcomingPayout {
   orderCount: number;
 }
 
-export type EarlyDisbursementStatus = 'pending' | 'approved' | 'rejected';
+export type EarlyDisbursementStatus = 'pending' | 'approved' | 'rejected' | 'executed';
 
 /** GET /retailer/early-disbursement. */
 export interface EarlyDisbursementRequest {
@@ -177,6 +177,7 @@ export function cycleLabel(p: Pick<PayoutRow, 'cycleStart' | 'cycleEnd' | 'perio
 export const EARLY_STATUS_META: Record<EarlyDisbursementStatus, { label: string; tone: StatusTone }> = {
   pending: { label: 'Pending', tone: 'warning' },
   approved: { label: 'Approved', tone: 'success' },
+  executed: { label: 'Paid out', tone: 'success' },
   rejected: { label: 'Rejected', tone: 'danger' },
 };
 

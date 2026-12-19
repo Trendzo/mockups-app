@@ -88,8 +88,9 @@ export function EarningsScreen({ navigation }: ScreenProps<'Earnings'>) {
   const [refreshing, setRefreshing] = useState(false);
 
   const owed = up?.outstandingPayable ?? 0;
-  const pendingEarly = (earlyQ.data ?? []).find((r) => r.status === 'pending');
-  const decidedEarly = (earlyQ.data ?? []).filter((r) => r.status !== 'pending');
+  // One request can be open at a time: waiting for review, or approved and not yet paid.
+  const pendingEarly = (earlyQ.data ?? []).find((r) => r.status === 'pending' || r.status === 'approved');
+  const decidedEarly = (earlyQ.data ?? []).filter((r) => r !== pendingEarly);
   const visibleEarly = showAllEarly ? decidedEarly : decidedEarly.slice(0, EARLY_PREVIEW);
   const orders = up?.orderBreakdown ?? [];
   const visibleOrders = showAllOrders ? orders : orders.slice(0, ORDERS_PREVIEW);
@@ -306,7 +307,8 @@ export function EarningsScreen({ navigation }: ScreenProps<'Earnings'>) {
                     {pendingEarly.reason}
                   </AppText>
                   <AppText variant="meta" color={colors.meta}>
-                    Requested {formatDate(pendingEarly.requestedAt)}. Waiting for admin review.
+                    Requested {formatDate(pendingEarly.requestedAt)}.{' '}
+                    {pendingEarly.status === 'approved' ? 'Approved, waiting to be paid.' : 'Waiting for admin review.'}
                   </AppText>
                 </View>
                 <StatusChip
