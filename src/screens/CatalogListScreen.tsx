@@ -12,6 +12,7 @@ import {
   ViewStyle,
 } from 'react-native';
 import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import ReanimatedSwipeable, {
   type SwipeableMethods,
 } from 'react-native-gesture-handler/ReanimatedSwipeable';
@@ -67,6 +68,7 @@ function totalStock(l: Listing): number {
 }
 
 export function CatalogListScreen({ navigation }: ScreenProps<'Catalog'>) {
+  const insets = useSafeAreaInsets();
   // Server permissions AND the store's state (paused / suspended / terminated / closed
   // stores cannot write the catalogue - backend assertCanPublish).
   const { can } = usePermissions();
@@ -296,6 +298,20 @@ export function CatalogListScreen({ navigation }: ScreenProps<'Catalog'>) {
         </SheetSurface>
       </BottomSheet>
 
+      {canCreate ? (
+        <PressableScale
+          onPress={() => {
+            useProductDraft.getState().startCreate();
+            navigation.navigate('ProductWizardBasics');
+          }}
+          style={[styles.fab, { bottom: insets.bottom + 86 }]}
+        >
+          <Icon name="add" size={20} color={colors.accentInk} />
+          <AppText variant="meta" color={colors.accentInk} style={styles.fabLabel}>
+            New product
+          </AppText>
+        </PressableScale>
+      ) : null}
     </Screen>
   );
 }
@@ -514,6 +530,25 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  fab: {
+    position: 'absolute',
+    right: spacing.screenH,
+    height: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    backgroundColor: colors.accent,
+    borderRadius: radii.pill,
+    paddingLeft: spacing.sm,
+    paddingRight: spacing.md,
+    shadowColor: '#000',
+    shadowOpacity: 0.15,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 6,
+  },
+  fabLabel: { fontSize: 15, lineHeight: 20, textAlignVertical: 'center', includeFontPadding: false },
   empty: { textAlign: 'center', marginTop: spacing.xl },
   row: {
     flexDirection: 'row',

@@ -524,12 +524,9 @@ function StoreHome({ navigation, gate }: ScreenProps<'Home'> & { gate: StoreGate
           onPress={addProduct.fromPhotos}
           toScale={0.9}
           style={[styles.fab, { bottom: insets.bottom + 86 }]}
-          accessibilityLabel="Add product"
+          accessibilityLabel="Create product"
         >
-          <Icon name="add" size={22} color={colors.accentInk} />
-          <AppText variant="bodyMedium" color={colors.accentInk} style={styles.fabLabel}>
-            Add product
-          </AppText>
+          <Icon name="add" size={30} color={colors.accentInk} />
         </PressableScale>
       ) : null}
 
@@ -706,12 +703,9 @@ const styles = StyleSheet.create({
   fab: {
     position: 'absolute',
     right: spacing.screenH,
-    height: 48,
-    flexDirection: 'row',
-    gap: spacing.xs,
-    paddingLeft: spacing.md,
-    paddingRight: spacing.lg,
-    borderRadius: 24,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
     backgroundColor: colors.accent,
     alignItems: 'center',
     justifyContent: 'center',
@@ -721,7 +715,6 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 4 },
     elevation: 6,
   },
-  fabLabel: { includeFontPadding: false },
   flex: { flex: 1 },
   section: { gap: spacing.sm },
   hero: {
