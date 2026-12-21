@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -102,6 +102,63 @@ function StoreHome({ navigation, gate }: ScreenProps<'Home'> & { gate: StoreGate
   const active = useMemo(() => activeQ.data ?? [], [activeQ.data]);
   const recent = useMemo(() => recentQ.data ?? [], [recentQ.data]);
   const stats = useMemo(() => orderStats(active, recent), [active, recent]);
+
+  // The + button is black, so it vanishes when a black card scrolls underneath it. Each black card
+  // carries an invisible probe view; on scroll the button's centre is tested against the probes'
+  // on-screen rectangles and the button flips to white while it sits on one.
+  const fabProbe = useRef<View>(null);
+  const darkProbes = useRef(new Map<string, View>());
+  const [fabOnDark, setFabOnDark] = useState(false);
+  const measuring = useRef(false);
+  const measureAgain = useRef(false);
+  const updateFabTone = useCallback(() => {
+    const fab = fabProbe.current;
+    if (!fab) return;
+    if (measuring.current) {
+      measureAgain.current = true;
+      return;
+    }
+    measuring.current = true;
+    fab.measureInWindow((fx, fy, fw, fh) => {
+      const cx = fx + fw / 2;
+      const cy = fy + fh / 2;
+      const cards = Array.from(darkProbes.current.values());
+      let left = cards.length;
+      let hit = false;
+      const finish = () => {
+        setFabOnDark(hit);
+        measuring.current = false;
+        if (measureAgain.current) {
+          measureAgain.current = false;
+          updateFabTone();
+        }
+      };
+      if (left === 0) {
+        finish();
+        return;
+      }
+      cards.forEach((card) =>
+        card.measureInWindow((x, y, w, h) => {
+          if (w > 0 && cx >= x && cx <= x + w && cy >= y && cy <= y + h) hit = true;
+          left -= 1;
+          if (left === 0) finish();
+        }),
+      );
+    });
+  }, []);
+  const heroProbe = useCallback((el: View | null) => {
+    if (el) darkProbes.current.set('hero', el);
+    else darkProbes.current.delete('hero');
+  }, []);
+  const newTileProbe = useCallback((el: View | null) => {
+    if (el) darkProbes.current.set('newTile', el);
+    else darkProbes.current.delete('newTile');
+  }, []);
+  // The "New" tile turns black only when orders are waiting, so re-test when that changes.
+  useEffect(() => {
+    const t = setTimeout(updateFabTone, 120);
+    return () => clearTimeout(t);
+  }, [stats.newCount, updateFabTone]);
   const newOrders = useMemo(
     () => sortForTab('new', active.filter((o) => o.status === 'routing')),
     [active],
@@ -268,6 +325,10 @@ function StoreHome({ navigation, gate }: ScreenProps<'Home'> & { gate: StoreGate
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.content}
+        onScroll={updateFabTone}
+        scrollEventThrottle={32}
+        onContentSizeChange={updateFabTone}
+        onLayout={updateFabTone}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.ink} />
         }
@@ -319,6 +380,7 @@ function StoreHome({ navigation, gate }: ScreenProps<'Home'> & { gate: StoreGate
 
         {/* Today */}
         <View style={styles.hero}>
+          <View ref={heroProbe} pointerEvents="none" collapsable={false} style={StyleSheet.absoluteFill} />
           <View style={styles.heroTop}>
             <AppText variant="sectionLabel" color={colors.accentSub}>
               Today's sales
@@ -354,6 +416,7 @@ function StoreHome({ navigation, gate }: ScreenProps<'Home'> & { gate: StoreGate
               hint={stats.newCount ? 'Accept now' : 'Waiting for orders'}
               icon="notifications-outline"
               dark={stats.newCount > 0}
+              probe={newTileProbe}
               onPress={() => goOrders('new')}
             />
             <MetricTile
@@ -523,10 +586,11 @@ function StoreHome({ navigation, gate }: ScreenProps<'Home'> & { gate: StoreGate
         <PressableScale
           onPress={addProduct.fromPhotos}
           toScale={0.9}
-          style={[styles.fab, { bottom: insets.bottom + 86 }]}
+          style={[styles.fab, { bottom: insets.bottom + 86 }, fabOnDark && styles.fabOnDark]}
           accessibilityLabel="Create product"
         >
-          <Icon name="add" size={30} color={colors.accentInk} />
+          <View ref={fabProbe} pointerEvents="none" collapsable={false} style={StyleSheet.absoluteFill} />
+          <Icon name="add" size={30} color={fabOnDark ? colors.ink : colors.accentInk} />
         </PressableScale>
       ) : null}
 
@@ -653,6 +717,7 @@ function MetricTile({
   hint,
   icon,
   dark,
+  probe,
   onPress,
 }: {
   value: string;
@@ -660,12 +725,17 @@ function MetricTile({
   hint?: string;
   icon: string;
   dark?: boolean;
+  /** Ref callback for an invisible view covering a black tile (see the + button in StoreHome). */
+  probe?: (el: View | null) => void;
   onPress?: () => void;
 }) {
   const fg = dark ? colors.accentInk : colors.ink;
   const sub = dark ? colors.accentSub : colors.meta;
   return (
     <PressableScale onPress={onPress} toScale={0.97} style={[styles.tile, dark && styles.tileDark]}>
+      {dark && probe ? (
+        <View ref={probe} pointerEvents="none" collapsable={false} style={StyleSheet.absoluteFill} />
+      ) : null}
       <View style={styles.tileTop}>
         <AppText variant="meta" color={sub}>
           {label}
@@ -715,6 +785,8 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 4 },
     elevation: 6,
   },
+  // Black card behind the button: swap to white so it stays visible.
+  fabOnDark: { backgroundColor: colors.accentInk },
   flex: { flex: 1 },
   section: { gap: spacing.sm },
   hero: {
