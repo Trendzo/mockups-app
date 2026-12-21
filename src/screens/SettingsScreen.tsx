@@ -4,6 +4,7 @@ import { ListRow, Screen, ScreenHeader, SectionHeader, StatusChip } from '../com
 import { ScreenProps } from '../navigation/types';
 import { useStoreGate } from '../navigation/useStoreGate';
 import { useRetailerMe } from '../api/onboardingHooks';
+import { useInbox } from '../api/notifications';
 import { usePermissions } from '../utils/usePermission';
 import { spacing } from '../theme/theme';
 
@@ -12,6 +13,7 @@ export function SettingsScreen({ navigation }: ScreenProps<'Settings'>) {
   const { can } = usePermissions();
   const gate = useStoreGate();
   const store = useRetailerMe().data?.store ?? null;
+  const inbox = useInbox();
   // Counter-billing tools only exist once billing is switched on and the store can still sell.
   const showBilling =
     store?.posBillingEnabled === true && !(gate.mode === 'restricted' && !gate.abilities.counterBilling);
@@ -57,6 +59,13 @@ export function SettingsScreen({ navigation }: ScreenProps<'Settings'>) {
 
         <View style={styles.group}>
           <SectionHeader label="Preferences" />
+          <ListRow
+            icon="notifications-outline"
+            label="Notifications"
+            hint="Your inbox of order and account alerts"
+            badge={inbox.unread}
+            onPress={() => navigation.navigate('Notifications')}
+          />
           <ListRow
             icon="notifications-outline"
             label="Notification settings"

@@ -6,7 +6,6 @@ import {
   Banner,
   BlockedStoreBanner,
   Icon,
-  IconButton,
   IconToggle,
   OrderCard,
   Panel,
@@ -30,7 +29,6 @@ import { useBestSellers, useInventory, useListings } from '../api/catalogHooks';
 import { useActiveOrders, useOrderAction, useRecentOrders } from '../api/ordersHooks';
 import { useUpcomingPayout } from '../api/earningsHooks';
 import { useDaySummary } from '../api/posHooks';
-import { useInbox } from '../api/notifications';
 import { errorMessage } from '../api/request';
 import { OrderRow, OrderTab } from '../types/orders';
 import { orderStats, sortForTab } from '../utils/orders';
@@ -91,7 +89,6 @@ function StoreHome({ navigation, gate }: ScreenProps<'Home'> & { gate: StoreGate
   const activeQ = useActiveOrders();
   const recentQ = useRecentOrders();
   const listingsQ = useListings();
-  const inbox = useInbox();
   const payoutQ = useUpcomingPayout();
   const posQ = useDaySummary(todayYmd(), posEnabled);
   const lowQ = useInventory({ flag: 'low', page: 1, pageSize: 1 });
@@ -178,7 +175,6 @@ function StoreHome({ navigation, gate }: ScreenProps<'Home'> & { gate: StoreGate
         recentQ.refetch(),
         listingsQ.refetch(),
         payoutQ.refetch(),
-        inbox.refetch(),
         lowQ.refetch(),
         outQ.refetch(),
         posEnabled ? posQ.refetch() : Promise.resolve(),
@@ -289,11 +285,6 @@ function StoreHome({ navigation, gate }: ScreenProps<'Home'> & { gate: StoreGate
                   onToggle={toggleOnline}
                 />
               ) : null}
-              <IconButton
-                icon="notifications-outline"
-                badge={inbox.unread}
-                onPress={() => navigation.navigate('Notifications')}
-              />
             </>
           }
         />

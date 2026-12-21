@@ -291,16 +291,10 @@ export function ProfileScreen({ navigation }: ScreenProps<'Profile'>) {
         <View style={styles.actions}>
           <SectionHeader label="Account" />
           <ListRow
-            icon="notifications-outline"
-            label="Notifications"
-            hint="Inbox and alert settings"
-            badge={inbox.unread}
-            onPress={() => navigation.navigate('Notifications')}
-          />
-          <ListRow
             icon="settings-outline"
             label="Settings"
-            hint="Notification preferences and Chatbot (beta)"
+            hint="Notifications, preferences and Chatbot (beta)"
+            badge={inbox.unread}
             onPress={() => navigation.navigate('Settings')}
           />
           <ListRow

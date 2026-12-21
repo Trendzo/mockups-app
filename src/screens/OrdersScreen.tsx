@@ -26,7 +26,6 @@ import {
 import { ScreenProps } from '../navigation/types';
 import { useActiveOrders, useFinishedOrders, useOrderAction } from '../api/ordersHooks';
 import { useIssuesAwaitingStore } from '../api/issuesHooks';
-import { useInbox } from '../api/notifications';
 import { useRetailerMe, useSetAutoAccept } from '../api/onboardingHooks';
 import { errorMessage } from '../api/request';
 import { DELIVERY_LABEL, DeliveryMethod, ORDER_TABS, OrderRow, OrderTab } from '../types/orders';
@@ -108,7 +107,6 @@ export function OrdersScreen({ navigation, route }: ScreenProps<'Orders'>) {
     ...(fromIso ? { from: fromIso } : {}),
     ...(deliveryParam ? { deliveryMethod: deliveryParam } : {}),
   });
-  const inbox = useInbox();
   const action = useOrderAction();
   const canViewIssues = can('disputes.view');
   const awaitingStore = useIssuesAwaitingStore(canViewIssues);
@@ -220,11 +218,6 @@ export function OrdersScreen({ navigation, route }: ScreenProps<'Orders'>) {
                 onPress={() => navigation.navigate('Issues')}
               />
             ) : null}
-            <IconButton
-              icon="notifications-outline"
-              badge={inbox.unread}
-              onPress={() => navigation.navigate('Notifications')}
-            />
           </>
         }
       />
