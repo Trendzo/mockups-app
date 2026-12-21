@@ -7,7 +7,13 @@ import {
   listBulkJobs,
 } from './bulkMockups';
 import { CreateSubmissionInput } from '../types/api';
+import { getMockupConfig } from './mockups';
 import { BulkJobStatus } from '../types/bulkMockup';
+
+/** Server-decided flags for the photo flow (e.g. skip mockup generation). */
+export function useMockupConfig() {
+  return useQuery({ queryKey: ['mockup-config'], queryFn: getMockupConfig, staleTime: 60_000 });
+}
 
 /** Badge count (queued + processing). Polled so it reflects the worker draining. */
 export function useBulkJobSummary(enabled = true) {

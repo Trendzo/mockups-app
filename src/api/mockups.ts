@@ -1,4 +1,4 @@
-import { isMock, postJson, unwrapEnvelope } from './client';
+import { getJson, isMock, postJson, unwrapEnvelope } from './client';
 import { CreateMockupsInput, MockupsResult, NamedImage, ProductCopy } from '../types/api';
 import { toProductCopy } from '../utils/aiCopy';
 import { Mode, ModelGender } from '../types/enums';
@@ -87,6 +87,22 @@ export async function createMockups(
     product: product?.images ?? [],
     model: model?.images ?? [],
   };
+}
+
+/**
+ * What the server wants "create with AI photos" to do. `skipMockupGeneration` is an operator
+ * switch on the backend: when set, the retailer's own photos are used and only the product details
+ * are read from them. Fails closed to normal generation (also in mock mode).
+ */
+export async function getMockupConfig(): Promise<{ skipMockupGeneration: boolean }> {
+  if (isMock()) return { skipMockupGeneration: false };
+  try {
+    const res = await getJson<unknown>('/retailer/ai-catalog-beta/config');
+    const data = unwrapEnvelope<{ skipMockupGeneration?: unknown }>(res);
+    return { skipMockupGeneration: data.skipMockupGeneration === true };
+  } catch {
+    return { skipMockupGeneration: false };
+  }
 }
 
 /**

@@ -17,7 +17,7 @@ import {
 } from '../components';
 import { ScreenProps } from '../navigation/types';
 import { PhotoSlot, useCaptureDraft } from '../store/captureDraft';
-import { useBulkJobSummary, useEnqueueBulkMockup } from '../api/bulkMockupHooks';
+import { useBulkJobSummary, useEnqueueBulkMockup, useMockupConfig } from '../api/bulkMockupHooks';
 import { Mode, viewsForMode } from '../types/enums';
 import { prepareUpload } from '../utils/image';
 import { generateCopyFromPhotos } from '../api/mockups';
@@ -56,9 +56,10 @@ export function SelectPhotosScreen({ navigation, route }: ScreenProps<'SelectPho
   const enqueue = useEnqueueBulkMockup();
   const pending = summaryQ.data?.pending ?? 0;
 
-  // Developer shortcut: skip mockup generation, use the retailer's own photos as the gallery and
-  // only ask the model to read them for the details that pre-fill the product.
-  const [skipGeneration, setSkipGeneration] = useState(false);
+  // Set by the backend (not a UI choice): skip mockup generation, use the retailer's own photos
+  // as the gallery and only ask the model to read them for the details that pre-fill the product.
+  const configQ = useMockupConfig();
+  const skipGeneration = !bulk && configQ.data?.skipMockupGeneration === true;
   const [reading, setReading] = useState(false);
 
   const onContinue = async () => {
@@ -226,29 +227,6 @@ export function SelectPhotosScreen({ navigation, route }: ScreenProps<'SelectPho
           />
         </View>
 
-        {/* Developer only: skip generation and just read the photos for the product details. */}
-        {!bulk ? (
-          <PressableScale
-            onPress={() => setSkipGeneration((v) => !v)}
-            haptic={false}
-            style={styles.skipRow}
-          >
-            <Icon
-              name={skipGeneration ? 'checkbox' : 'square-outline'}
-              size={22}
-              color={skipGeneration ? colors.ink : colors.meta}
-            />
-            <View style={styles.devTag}>
-              <AppText variant="navCounter" color={colors.accentInk}>
-                DEV ONLY
-              </AppText>
-            </View>
-            <AppText variant="meta" color={colors.ink} numberOfLines={1} style={styles.flex}>
-              Skip generation - use my photos
-            </AppText>
-          </PressableScale>
-        ) : null}
-
         {/* Bulk mode: inline "how we shoot" config as a compact accordion. */}
         {bulk ? (
           <View style={styles.configCard}>
@@ -406,8 +384,6 @@ function SheetRow({
 }
 
 const styles = StyleSheet.create({
-  skipRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.xs },
-  devTag: { backgroundColor: colors.accent, borderRadius: radii.pill, paddingHorizontal: spacing.sm, paddingVertical: 2 },
   content: { paddingTop: spacing.md, paddingBottom: spacing.xl, gap: spacing.md },
   contentBulk: { paddingBottom: 96 },
   flex: { flex: 1 },
