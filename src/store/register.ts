@@ -35,11 +35,13 @@ export interface RegisterCustomer {
   phone: string;
   name: string;
   gstin: string;
+  /** The buyer's address: a B2B tax invoice carries it, so the server requires it with a GSTIN. */
+  address: string;
   /** "B2B — add GSTIN to invoice". */
   b2b: boolean;
 }
 
-const EMPTY_CUSTOMER: RegisterCustomer = { phone: '', name: '', gstin: '', b2b: false };
+const EMPTY_CUSTOMER: RegisterCustomer = { phone: '', name: '', gstin: '', address: '', b2b: false };
 
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 
@@ -84,7 +86,10 @@ export function customerInput(c: RegisterCustomer): PosCustomerInput {
   const phone = c.phone.replace(/\D/g, '');
   if (phone) out.phone = phone;
   if (c.name.trim()) out.name = c.name.trim();
-  if (c.b2b && c.gstin.trim()) out.gstin = normalizeGstin(c.gstin);
+  if (c.b2b && c.gstin.trim()) {
+    out.gstin = normalizeGstin(c.gstin);
+    if (c.address.trim()) out.address = c.address.trim();
+  }
   return out;
 }
 
@@ -225,6 +230,7 @@ export const useRegister = create<RegisterState>()((set) => ({
         phone: sale.customerPhoneSnap ?? '',
         name: sale.customerNameSnap ?? '',
         gstin: sale.customerGstinSnap ?? '',
+        address: sale.customerAddressSnap ?? '',
         b2b: !!sale.customerGstinSnap,
       },
       billDiscountMode: 'amount' as DiscountMode,

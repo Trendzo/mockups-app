@@ -13,6 +13,8 @@ import {
   PosQuote,
   PosQuoteRequest,
   PosReceipt,
+  PosReturnLineInput,
+  PosReturnQuote,
   PosReturnRequest,
   PosReturnResult,
   PosSaleCreated,
@@ -126,6 +128,12 @@ export const getSaleReceiptText = async (id: string) =>
 export const returnSale = (saleId: string, body: PosReturnRequest) =>
   req<PosReturnResult>(() =>
     http.post(`/retailer/pos/sales/${encodeURIComponent(saleId)}/returns`, body),
+  );
+
+/** What returning these lines would refund. The server prices it; the till never works the figure out itself. */
+export const quoteReturn = (saleId: string, lines: PosReturnLineInput[]) =>
+  req<PosReturnQuote>(() =>
+    http.post(`/retailer/pos/sales/${encodeURIComponent(saleId)}/returns/quote`, { lines }),
   );
 
 /**

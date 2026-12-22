@@ -194,15 +194,17 @@ describe('billing tab layout', () => {
     expect(actionLabels(tree.root)).toContain('Clear bill');
   });
 
-  it('empty bill: centred prompt with an Add bill button that opens the scanner', () => {
+  it('empty bill: centred prompt with an Add bill button that focuses the search box', () => {
     act(() => useRegister.getState().reset());
     const { tree } = setup();
     const empty = find(tree.root, 'EmptyState')[0];
     expect(empty?.props.title).toBe('Start a bill');
     expect(empty?.props.actionLabel).toBe('Add bill');
-    expect(find(tree.root, 'CodeScannerModal')[0]?.props.visible).toBe(false);
+    // Add bill puts the cursor in the search box (keyboard up) — it must not open the camera scanner.
+    // (No native input under the test renderer, so focus() is a no-op here.)
+    expect(find(tree.root, 'TextInput')).toHaveLength(1);
     act(() => empty?.props.onAction());
-    expect(find(tree.root, 'CodeScannerModal')[0]?.props.visible).toBe(true);
+    expect(find(tree.root, 'CodeScannerModal')[0]?.props.visible).toBe(false);
   });
 
   it('a role without pos.sell gets a notice instead of the counter', () => {
@@ -246,10 +248,16 @@ describe('customer GSTIN', () => {
     const { tree } = openCustomer();
     toggleB2b(tree.root);
     act(() => field(tree.root, 'GSTIN')?.props.onChangeText(' 27aaaaa0000a1z5'));
+    // The tax invoice to a registered buyer carries their address: saving without one is refused.
+    act(() => button(tree.root, 'Save')?.props.onPress());
+    expect(field(tree.root, 'Customer address')?.props.error).toMatch(/address/i);
+    expect(useRegister.getState().customer.b2b).toBe(false);
+    act(() => field(tree.root, 'Customer address')?.props.onChangeText(' 12 Market Rd, Pune '));
     act(() => button(tree.root, 'Save')?.props.onPress());
     const c = useRegister.getState().customer;
     expect(c.b2b).toBe(true);
     expect(c.gstin).toBe('27AAAAA0000A1Z5');
+    expect(c.address).toBe('12 Market Rd, Pune');
     expect(flatText(tree.root)).toMatch(/If the customer's GSTIN is from another state, the invoice shows it as IGST instead/);
   });
 

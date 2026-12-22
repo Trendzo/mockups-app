@@ -19,7 +19,6 @@ import {
   collapseSplit,
   exchangeNet,
   exchangeProblem,
-  lineRefundPaise,
   mergeNewLines,
   mergeReturned,
   newTenderDraft,
@@ -28,7 +27,6 @@ import {
   removeTenderRow,
   resolveTenders,
   returnProblem,
-  returnValuePaise,
   returnedQtyByItem,
   selectedLines,
   setPickQty,
@@ -69,35 +67,6 @@ const draft = (method: TenderDraft['method'], amountText = '', reference = ''): 
 });
 
 const sum = (xs: { amountPaise: number }[]) => xs.reduce((s, t) => s + t.amountPaise, 0);
-
-describe('refund maths (same pro-rata the server uses)', () => {
-  it('refunds the original line net pro-rated by quantity, rounded to paise', () => {
-    const it = item('a', 3, 1000_00);
-    expect(lineRefundPaise(it, 1)).toBe(333_33);
-    expect(lineRefundPaise(it, 2)).toBe(666_67);
-    expect(lineRefundPaise(it, 3)).toBe(1000_00);
-    expect(lineRefundPaise(it, 0)).toBe(0);
-    // half-paise rounds up, exactly like Math.round on the server
-    expect(lineRefundPaise(item('b', 2, 1001), 1)).toBe(501);
-  });
-
-  it('is zero for a bad quantity or an empty line instead of NaN', () => {
-    expect(lineRefundPaise(item('a', 2, 500), -1)).toBe(0);
-    expect(lineRefundPaise({ qty: 0, netLinePaise: 500 }, 1)).toBe(0);
-  });
-
-  it('sums the chosen lines (return value / refund due)', () => {
-    const items = [item('a', 3, 1000_00), item('b', 1, 499_00)];
-    const sel: ReturnSelection = { a: { qty: 2, restock: true }, b: { qty: 1, restock: false } };
-    expect(returnValuePaise(items, sel)).toBe(666_67 + 499_00);
-    expect(returnValuePaise(items, {})).toBe(0);
-  });
-
-  it('keeps the discount: refund follows what was PAID for the line, not its MRP', () => {
-    // 2 × ₹500 with ₹100 off → net ₹900; one back = ₹450
-    expect(lineRefundPaise(item('a', 2, 900_00, { lineDiscountPaise: 100_00 }), 1)).toBe(450_00);
-  });
-});
 
 describe('what is still returnable', () => {
   const a = item('a', 3, 900);
@@ -277,12 +246,14 @@ describe('return request', () => {
   const sel: ReturnSelection = { a: { qty: 2, restock: true }, b: { qty: 1, restock: false } };
 
   it('refund tenders add up to the refund due, with the idempotency key passed straight through', () => {
-    const due = returnValuePaise(items, sel);
+    // The refund due is the server's quote for these lines, passed in as it came back.
+    const due = 1166_67;
     const body = buildReturnRequest({
       idempotencyKey: 'posret-sale_1-abc123',
       reason: '  Wrong size  ',
       items,
       selection: sel,
+      refundPaise: due,
       rows: [draft('cash', '500'), draft('upi', '', 'REF9')],
     });
     expect(body.idempotencyKey).toBe('posret-sale_1-abc123');
@@ -297,7 +268,7 @@ describe('return request', () => {
 
   it('is retry-safe: rebuilding the same request gives the identical body', () => {
     const build = () =>
-      buildReturnRequest({ idempotencyKey: 'k-12345678', reason: 'r', items, selection: sel, rows: [draft('cash')] });
+      buildReturnRequest({ idempotencyKey: 'k-12345678', reason: 'r', items, selection: sel, refundPaise: 1166_67, rows: [draft('cash')] });
     expect(build()).toEqual(build());
   });
 
@@ -306,9 +277,10 @@ describe('return request', () => {
   });
 
   it('reports the first problem, in the order the cashier fixes them', () => {
-    const base = { items, selection: sel, returned: {} as QtyMap, reason: 'r', rows: [draft('cash')] };
+    const base = { items, selection: sel, returned: {} as QtyMap, refundPaise: 1166_67 as number | null, reason: 'r', rows: [draft('cash')] };
     expect(returnProblem({ ...base, selection: {} })).toMatch(/at least one/i);
     expect(returnProblem({ ...base, returned: { a: 2 } })).toMatch(/more than/i);
+    expect(returnProblem({ ...base, refundPaise: null })).toMatch(/refund/i);
     expect(returnProblem({ ...base, reason: '   ' })).toMatch(/reason/i);
     expect(returnProblem({ ...base, rows: [draft('cash', '10'), draft('upi', '', 'x'.repeat(200))] })).toBeTruthy();
     expect(returnProblem(base)).toBeNull();
@@ -348,6 +320,7 @@ describe('exchange settlement — exactly one side', () => {
     items,
     selection: sel,
     newLines,
+    returnValuePaise: 500_00, // the server's quote for the handed-back line
   };
 
   it('customer owes → collect tenders ONLY, summing to the difference', () => {

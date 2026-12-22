@@ -30,13 +30,10 @@ import { formatPaise, paiseToRupeeInput, parseRupeesToPaise } from './money';
 export const canReturnAgainst = (sale: Pick<PosSaleDetail, 'status' | 'originalSaleId'>): boolean =>
   sale.status === 'completed' && !sale.originalSaleId;
 
-// ---- Refund maths ----
-
-/** Refund for `qty` of a sold line: the server's pro-rata of the line net, rounded to paise. */
-export function lineRefundPaise(item: Pick<PosSaleItem, 'netLinePaise' | 'qty'>, qty: number): number {
-  if (!item.qty || qty <= 0) return 0;
-  return Math.round((item.netLinePaise * qty) / item.qty);
-}
+// ---- Refund amounts ----
+// The server prices every refund (a share of what the customer PAID for the line, the rupee round-off included, the
+// last unit taking the remainder, less what earlier returns gave back). The till asks `POST /returns/quote` and uses
+// that figure; it never works one out, so it can never disagree with what the server will refund.
 
 /** How many of each original line have already been handed back (keyed by original sale item id). */
 export type QtyMap = Record<string, number>;
@@ -114,11 +111,6 @@ export function selectedLines(items: Pick<PosSaleItem, 'id'>[], sel: ReturnSelec
     if (p && p.qty > 0) out.push({ originalSaleItemId: it.id, qty: p.qty, restock: p.restock });
   }
   return out;
-}
-
-/** Total value of the chosen lines — the refund due (return) or the credit (exchange). */
-export function returnValuePaise(items: Pick<PosSaleItem, 'id' | 'netLinePaise' | 'qty'>[], sel: ReturnSelection): number {
-  return items.reduce((sum, it) => sum + lineRefundPaise(it, sel[it.id]?.qty ?? 0), 0);
 }
 
 /** First problem with the chosen lines, or null. */
@@ -315,10 +307,12 @@ export function buildReturnRequest(input: {
   reason: string;
   items: PosSaleItem[];
   selection: ReturnSelection;
+  /** The refund due, as quoted by the server for exactly these lines. */
+  refundPaise: number;
   rows: TenderDraft[];
 }): PosReturnRequest {
   const lines = selectedLines(input.items, input.selection);
-  const due = returnValuePaise(input.items, input.selection);
+  const due = input.refundPaise;
   return {
     idempotencyKey: input.idempotencyKey,
     reason: cleanReason(input.reason),
@@ -335,9 +329,11 @@ export function buildExchangeRequest(input: {
   newLines: PosExchangeNewLine[];
   /** Server-quoted payable for `newLines`. */
   newValuePaise: number;
+  /** Server-quoted value of the handed-back lines (the credit against the new items). */
+  returnValuePaise: number;
   rows: TenderDraft[];
 }): PosExchangeRequest {
-  const returnValue = returnValuePaise(input.items, input.selection);
+  const returnValue = input.returnValuePaise;
   const settle = settlementFor(exchangeNet(input.newValuePaise, returnValue));
   const body: PosExchangeRequest = {
     idempotencyKey: input.idempotencyKey,
@@ -358,6 +354,7 @@ export function exchangeProblem(input: {
   selection: ReturnSelection;
   returned: QtyMap;
   newLines: PosExchangeNewLine[];
+  /** Both the new items and the handed-back lines have been priced by the server. */
   quoteReady: boolean;
   reason: string;
   settlement: Settlement;
@@ -378,16 +375,19 @@ export function exchangeProblem(input: {
 
 /** First reason a return can't be submitted yet, or null. */
 export function returnProblem(input: {
-  items: Pick<PosSaleItem, 'id' | 'qty' | 'netLinePaise'>[];
+  items: Pick<PosSaleItem, 'id' | 'qty'>[];
   selection: ReturnSelection;
   returned: QtyMap;
+  /** The server's refund quote for the chosen lines, or null while it is being fetched. */
+  refundPaise: number | null;
   reason: string;
   rows: TenderDraft[];
 }): string | null {
   const sel = validateSelection(input.items, input.selection, input.returned);
   if (sel) return sel;
+  if (input.refundPaise === null) return 'Working out the refund…';
   if (!cleanReason(input.reason)) return 'Add a reason';
-  const due = returnValuePaise(input.items, input.selection);
+  const due = input.refundPaise;
   if (due > 0) {
     const r = resolveTenders(input.rows, due);
     if (r.error) return r.error;

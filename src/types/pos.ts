@@ -97,6 +97,8 @@ export interface PosCustomerInput {
   phone?: string;
   name?: string;
   gstin?: string;
+  /** Required by the server whenever a GSTIN is given: a B2B tax invoice carries the buyer's address. */
+  address?: string;
 }
 
 /** One payment leg. Only cash may be over-tendered (change = tendered − amount). */
@@ -157,6 +159,7 @@ export interface PosCustomer {
   name?: string | null;
   phone?: string | null;
   gstin?: string | null;
+  address?: string | null;
 }
 
 /** Status pill for a counter sale (history rows and the receipt). */
@@ -241,6 +244,7 @@ export interface PosSaleDetail {
   customerNameSnap: string | null;
   customerPhoneSnap: string | null;
   customerGstinSnap: string | null;
+  customerAddressSnap?: string | null;
   itemsGrossPaise?: number;
   lineDiscountPaise?: number;
   billDiscountPaise: number;
@@ -336,6 +340,12 @@ export interface PosReturnLineInput {
 }
 
 /** POST /retailer/pos/sales/:id/returns — refund tenders must equal the refund due exactly. */
+/** What returning these lines refunds, priced by the server (a share of what was paid, round-off included). */
+export interface PosReturnQuote {
+  refundPaise: number;
+  lines: { originalSaleItemId: string; qty: number; refundPaise: number }[];
+}
+
 export interface PosReturnRequest {
   idempotencyKey: string;
   reason: string;
@@ -397,9 +407,10 @@ export interface PosDaySession {
 /** GET /retailer/pos/summary?date=YYYY-MM-DD (IST day). */
 export interface PosDaySummary {
   session: PosDaySession | null;
-  expectedCashPaise: number;
-  cashCollectedPaise: number;
-  cashRefundedPaise: number;
+  /** Null while the day is open: the count is blind, so the till is not told what the drawer should hold. */
+  expectedCashPaise: number | null;
+  cashCollectedPaise: number | null;
+  cashRefundedPaise: number | null;
   grossPayablePaise: number;
   netSalesPaise: number;
   refundsPaise: number;

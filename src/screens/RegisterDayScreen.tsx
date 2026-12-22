@@ -57,8 +57,9 @@ function variance(diff: number): { label: string; color: string } {
   return { label: 'Matches', color: colors.success };
 }
 
-/** Expected cash for the session: the snapshot taken at close, else the live figure. */
-const expectedCash = (s: PosDaySummary) => s.session?.expectedCashPaise ?? s.expectedCashPaise;
+/** Expected cash for a CLOSED day (the snapshot taken at close). While the day is open it is not shown: the count is blind. */
+const expectedCash = (s: PosDaySummary): number | null =>
+  s.session?.status === 'closed' ? (s.session.expectedCashPaise ?? s.expectedCashPaise) : null;
 
 /** The counter's day: cash drawer open/close (Z-report) and the day's numbers. */
 export function RegisterDayScreen({ navigation }: ScreenProps<'RegisterDay'>) {
@@ -143,7 +144,6 @@ export function RegisterDayScreen({ navigation }: ScreenProps<'RegisterDay'>) {
       >
         {summary ? (
           <CloseDaySheet
-            expected={expectedCash(summary)}
             busy={closeQ.isPending}
             onSubmit={closeDay}
             onCancel={() => setCloseOpen(false)}
@@ -248,7 +248,9 @@ function SessionCard({
           <StatusChip label="Open" tone="success" />
         </View>
         <DetailRow label="Opening float" value={formatPaise(session.openingFloatPaise)} />
-        <DetailRow label="Expected in drawer" value={formatPaise(expectedCash(summary))} strong />
+        <AppText variant="meta" color={colors.meta}>
+          Count the drawer when you close the day: what it should hold is shown after you submit the count.
+        </AppText>
         {canManage ? (
           <PrimaryButton label="Close day" tone="accent" onPress={onCloseDay} />
         ) : (
@@ -295,12 +297,10 @@ function SessionCard({
 
 /** Z-report: counted cash against expected, with a live over/short. Mounted fresh per open. */
 function CloseDaySheet({
-  expected,
   busy,
   onSubmit,
   onCancel,
 }: {
-  expected: number;
   busy: boolean;
   onSubmit: (countedPaise: number, note?: string) => void;
   onCancel: () => void;
@@ -309,7 +309,6 @@ function CloseDaySheet({
   const [note, setNote] = useState('');
   const [error, setError] = useState<string | null>(null);
   const countedPaise = parseRupeesToPaise(counted);
-  const v = countedPaise != null ? variance(countedPaise - expected) : null;
 
   const submit = () => {
     if (countedPaise == null || countedPaise < 0) {
@@ -329,9 +328,6 @@ function CloseDaySheet({
           Count the cash in the drawer and enter the total.
         </AppText>
       </View>
-      <View style={styles.expectedBox}>
-        <DetailRow label="Expected cash" value={formatPaise(expected)} strong />
-      </View>
       <Field
         label="Counted cash"
         prefix="₹"
@@ -345,10 +341,9 @@ function CloseDaySheet({
         error={error}
         boxed
       />
-      {/* Reserved line: the sheet is bottom-anchored, so a line popping in
-          would push the field up under the finger. */}
-      <AppText variant="bodyMedium" color={v ? v.color : colors.meta}>
-        {v ? v.label : 'Enter the cash in the drawer'}
+      {/* Blind count: the figure the drawer should hold, and any difference, appear once the count is submitted. */}
+      <AppText variant="bodyMedium" color={colors.meta}>
+        What it should hold is shown after you close.
       </AppText>
       <Field
         label="Note (optional)"
@@ -475,14 +470,22 @@ function DrawerPanel({ s }: { s: PosDaySummary }) {
         value={session ? formatPaise(session.openingFloatPaise) : 'Not opened'}
         tone={session ? 'default' : 'muted'}
       />
-      <DetailRow label="Cash sales" value={`+ ${formatPaise(s.cashCollectedPaise)}`} />
-      <DetailRow
-        label="Cash refunds"
-        value={`− ${formatPaise(s.cashRefundedPaise)}`}
-        tone={s.cashRefundedPaise > 0 ? 'negative' : 'muted'}
-      />
-      <Divider />
-      <DetailRow label="Expected in drawer" value={formatPaise(expectedCash(s))} strong />
+      {s.session?.status === 'closed' ? (
+        <>
+          <DetailRow label="Cash sales" value={`+ ${formatPaise(s.cashCollectedPaise ?? 0)}`} />
+          <DetailRow
+            label="Cash refunds"
+            value={`− ${formatPaise(s.cashRefundedPaise ?? 0)}`}
+            tone={(s.cashRefundedPaise ?? 0) > 0 ? 'negative' : 'muted'}
+          />
+          <Divider />
+          <DetailRow label="Expected in drawer" value={formatPaise(expectedCash(s) ?? 0)} strong />
+        </>
+      ) : (
+        <AppText variant="meta" color={colors.meta}>
+          The drawer's expected cash is shown once the day is counted and closed.
+        </AppText>
+      )}
       <DetailRow label="Change given" value={formatPaise(s.changeGivenPaise)} tone="muted" />
     </Panel>
   );

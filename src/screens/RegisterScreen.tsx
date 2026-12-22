@@ -87,7 +87,7 @@ const NAV_CLEARANCE = 140;
  */
 let heldDiscardUnsupported = false;
 
-const EMPTY_CUSTOMER: RegisterCustomer = { phone: '', name: '', gstin: '', b2b: false };
+const EMPTY_CUSTOMER: RegisterCustomer = { phone: '', name: '', gstin: '', address: '', b2b: false };
 const DISCOUNT_MODES: SegmentOption<DiscountMode>[] = [
   { value: 'amount', label: '₹ off' },
   { value: 'percent', label: '% off' },
@@ -266,6 +266,7 @@ function Counter({ navigation, inactive }: { navigation: Nav; inactive: boolean 
   const [busy, setBusy] = useState(false); // Enter / scan lookup in flight
   const busyRef = useRef(false); // same, readable before the re-render (double Enter)
   const [scanOpen, setScanOpen] = useState(false);
+  const searchRef = useRef<TextInput>(null);
 
   const [tab, setTab] = useState<BillTab>('bill');
   const [sheet, setSheet] = useState<Sheet>(null);
@@ -508,6 +509,7 @@ function Counter({ navigation, inactive }: { navigation: Nav; inactive: boolean 
                 <Icon name="search" size={18} color={colors.meta} />
               )}
               <TextInput
+                ref={searchRef}
                 value={query}
                 onChangeText={setQuery}
                 placeholder="Search product, SKU or barcode"
@@ -555,7 +557,7 @@ function Counter({ navigation, inactive }: { navigation: Nav; inactive: boolean 
                   title="Start a bill"
                   message="Scan a barcode or search to add items."
                   actionLabel="Add bill"
-                  onAction={() => setScanOpen(true)}
+                  onAction={() => searchRef.current?.focus()}
                 />
               )
             ) : (
@@ -1161,7 +1163,7 @@ function DiscountSheet({
 function CustomerSheet({ onClose }: { onClose: () => void }) {
   const savedCustomer = useRegister((s) => s.customer);
   const [draft, setDraft] = useState<RegisterCustomer>(savedCustomer);
-  const [errors, setErrors] = useState<{ phone?: string; gstin?: string }>({});
+  const [errors, setErrors] = useState<{ phone?: string; gstin?: string; address?: string }>({});
   const digits = draft.phone.replace(/\D/g, '');
   const lookupQ = useCustomerLookup(digits);
   const match = digits.length === 10 ? pickCustomer(lookupQ.data, digits) : null;
@@ -1175,6 +1177,7 @@ function CustomerSheet({ onClose }: { onClose: () => void }) {
       ...d,
       name: d.name.trim() ? d.name : match.name ?? '',
       gstin: d.gstin.trim() ? d.gstin : (match.gstin ?? '').toUpperCase(),
+      address: d.address.trim() ? d.address : (match.address ?? ''),
       b2b: d.b2b || !!match.gstin,
     }));
   }, [match, digits]);
@@ -1189,13 +1192,16 @@ function CustomerSheet({ onClose }: { onClose: () => void }) {
       phone: digits,
       name: draft.name.trim(),
       gstin: normalizeGstin(draft.gstin),
+      address: draft.address.trim(),
       b2b: draft.b2b,
     };
-    const errs: { phone?: string; gstin?: string } = {};
+    const errs: { phone?: string; gstin?: string; address?: string } = {};
     if (next.phone && next.phone.length !== 10) errs.phone = 'Enter a 10-digit mobile number';
     const gstinProblem = next.b2b ? gstinError(next.gstin) : null;
     if (gstinProblem) errs.gstin = gstinProblem;
-    if (errs.phone || errs.gstin) {
+    // The tax invoice to a registered buyer carries their address, and the server refuses the sale without it.
+    if (next.b2b && !next.address) errs.address = 'Enter the customer’s address';
+    if (errs.phone || errs.gstin || errs.address) {
       setErrors(errs);
       return;
     }
@@ -1273,6 +1279,18 @@ function CustomerSheet({ onClose }: { onClose: () => void }) {
           autoCorrect={false}
           maxLength={15}
           error={errors.gstin}
+          boxed
+        />
+      ) : null}
+      {draft.b2b ? (
+        <Field
+          label="Customer address"
+          value={draft.address}
+          onChangeText={(t) => patch({ address: t })}
+          placeholder="Shown on the tax invoice"
+          maxLength={300}
+          multiline
+          error={errors.address}
           boxed
         />
       ) : null}

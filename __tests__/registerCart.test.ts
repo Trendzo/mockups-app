@@ -71,13 +71,13 @@ describe('counter discounts (same rules as the web register)', () => {
 
 describe('customer on the bill', () => {
   it('sends {} for a walk-in and the GSTIN only on a B2B bill', () => {
-    expect(customerInput({ phone: '', name: ' ', gstin: '', b2b: false })).toEqual({});
+    expect(customerInput({ phone: '', name: ' ', gstin: '', address: '', b2b: false })).toEqual({});
     expect(
-      customerInput({ phone: '98765 43210', name: 'Asha', gstin: '27abcde1234f1z5', b2b: false }),
+      customerInput({ phone: '98765 43210', name: 'Asha', gstin: '27abcde1234f1z5', address: 'MG Road', b2b: false }),
     ).toEqual({ phone: '9876543210', name: 'Asha' });
     expect(
-      customerInput({ phone: '9876543210', name: 'Asha', gstin: '27abcde1234f1z5', b2b: true }),
-    ).toEqual({ phone: '9876543210', name: 'Asha', gstin: '27ABCDE1234F1Z5' });
+      customerInput({ phone: '9876543210', name: 'Asha', gstin: '27abcde1234f1z5', address: ' MG Road ', b2b: true }),
+    ).toEqual({ phone: '9876543210', name: 'Asha', gstin: '27ABCDE1234F1Z5', address: 'MG Road' });
   });
 });
 

@@ -66,6 +66,17 @@ const mockMutateAsync = jest.fn();
 jest.mock('../src/api/posHooks', () => ({
   usePosSale: () => ({ data: mockSale, isError: false, refetch: jest.fn() }),
   useReturnSale: () => ({ mutateAsync: mockMutateAsync }),
+  // A stand-in for the server's quote: a pro-rata share of each line, as the real endpoint computes.
+  useReturnQuote: (_saleId: string, lines: { originalSaleItemId: string; qty: number }[]) => {
+    const quoted = lines.map((l) => {
+      const it = mockSale.items.find((i) => i.id === l.originalSaleItemId)!;
+      return { originalSaleItemId: l.originalSaleItemId, qty: l.qty, refundPaise: Math.round((it.netLinePaise * l.qty) / it.qty) };
+    });
+    return {
+      data: lines.length ? { refundPaise: quoted.reduce((s, q) => s + q.refundPaise, 0), lines: quoted } : undefined,
+      isPlaceholderData: false,
+    };
+  },
 }));
 let mockKeySeq = 0;
 jest.mock('../src/api/request', () => ({

@@ -166,7 +166,7 @@ describe('the sale body from the register', () => {
     ];
     await createSale({
       idempotencyKey: 'possale-test',
-      customer: customerInput({ phone: '98765 43210', name: 'Ravi', gstin: ' 27aaaaa0000a1z5 ', b2b: true }),
+      customer: customerInput({ phone: '98765 43210', name: 'Ravi', gstin: ' 27aaaaa0000a1z5 ', address: ' 12 Market Rd, Pune ', b2b: true }),
       pricingMode: 'tax_inclusive',
       billDiscountPaise: 0,
       lines: billLines(lines),
@@ -174,14 +174,14 @@ describe('the sale body from the register', () => {
     });
     const sent = h.post.mock.calls[0][1];
     expect(h.post.mock.calls[0][0]).toBe('/retailer/pos/sales');
-    expect(sent.customer).toEqual({ phone: '9876543210', name: 'Ravi', gstin: '27AAAAA0000A1Z5' });
+    expect(sent.customer).toEqual({ phone: '9876543210', name: 'Ravi', gstin: '27AAAAA0000A1Z5', address: '12 Market Rd, Pune' });
     expect(sent.tenders[0]).not.toHaveProperty('reference');
     expect(sent.tenders[1]).toEqual({ method: 'upi', amountPaise: 498_00, tenderedPaise: 498_00, reference: 'UTR42' });
     expect(sent.lines).toEqual([{ variantId: 'var_1', qty: 2, lineDiscountPaise: 0 }]);
   });
 
   it('keeps the GSTIN off the bill unless B2B is on', () => {
-    expect(customerInput({ phone: '', name: '', gstin: '27AAAAA0000A1Z5', b2b: false })).toEqual({});
+    expect(customerInput({ phone: '', name: '', gstin: '27AAAAA0000A1Z5', address: 'x', b2b: false })).toEqual({});
   });
 
   it('the price quote is requested WITHOUT the customer (the server prices it intra-state)', async () => {

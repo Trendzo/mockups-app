@@ -17,7 +17,7 @@ import {
   useToast,
 } from '../components';
 import { ScreenProps } from '../navigation/types';
-import { useBillQuote, useExchangeSale, usePosSale } from '../api/posHooks';
+import { useBillQuote, useExchangeSale, usePosSale, useReturnQuote } from '../api/posHooks';
 import { errorCode, errorMessage, idempotencyKey } from '../api/request';
 import { usePosReturns } from '../store/posReturns';
 import { usePermissions } from '../utils/usePermission';
@@ -34,7 +34,6 @@ import {
   mergeReturned,
   newTenderDraft,
   originalTenderMethod,
-  returnValuePaise,
   returnedQtyByItem,
   selectedLines,
   settlementFor,
@@ -95,8 +94,15 @@ export function PosExchangeScreen({ navigation, route }: ScreenProps<'PosExchang
     () => mergeReturned(returnedQtyByItem(sale?.returnLines), ledger),
     [sale?.returnLines, ledger],
   );
-  const returnValue = returnValuePaise(items, selection);
   const picked = selectedLines(items, selection);
+  // What the handed-back lines are worth, priced by the server (the same figure the exchange settles against).
+  const returnQ = useReturnQuote(saleId, picked);
+  const returnQuote = picked.length > 0 && !!returnQ.data && !returnQ.isPlaceholderData ? returnQ.data : null;
+  const returnValue = picked.length > 0 ? (returnQuote?.refundPaise ?? 0) : 0;
+  const lineRefunds = useMemo(
+    () => (returnQuote ? Object.fromEntries(returnQuote.lines.map((l) => [l.originalSaleItemId, l.refundPaise])) : undefined),
+    [returnQuote],
+  );
 
   // Price the new side with the same quote endpoint the register uses.
   const newLines = useMemo(() => newItems.map((n) => ({ variantId: n.row.variantId, qty: n.qty })), [newItems]);
@@ -109,7 +115,7 @@ export function PosExchangeScreen({ navigation, route }: ScreenProps<'PosExchang
   );
   const quoteQ = useBillQuote(quoteBody, true);
   const quote = newItems.length ? quoteQ.data : undefined;
-  const quoteReady = !!quote && !quoteQ.isPlaceholderData;
+  const quoteReady = !!quote && !quoteQ.isPlaceholderData && (picked.length === 0 || !!returnQuote);
   const newValue = quoteReady && quote ? quote.payablePaise : 0;
 
   const settlement: Settlement | null = quoteReady ? settlementFor(exchangeNet(newValue, returnValue)) : null;
@@ -165,6 +171,7 @@ export function PosExchangeScreen({ navigation, route }: ScreenProps<'PosExchang
       selection,
       newLines,
       newValuePaise: newValue,
+      returnValuePaise: returnValue,
       rows,
     });
     try {
@@ -278,6 +285,7 @@ export function PosExchangeScreen({ navigation, route }: ScreenProps<'PosExchang
           returned={returned}
           selection={selection}
           onChange={setSelection}
+          lineRefunds={lineRefunds}
           disabled={submitting}
         />
 

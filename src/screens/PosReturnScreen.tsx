@@ -14,7 +14,7 @@ import {
   useToast,
 } from '../components';
 import { ScreenProps } from '../navigation/types';
-import { usePosSale, useReturnSale } from '../api/posHooks';
+import { usePosSale, useReturnQuote, useReturnSale } from '../api/posHooks';
 import { errorMessage, idempotencyKey } from '../api/request';
 import { usePosReturns } from '../store/posReturns';
 import { usePermissions } from '../utils/usePermission';
@@ -28,7 +28,6 @@ import {
   newTenderDraft,
   originalTenderMethod,
   returnProblem,
-  returnValuePaise,
   returnedQtyByItem,
   selectedLines,
 } from '../utils/posExchange';
@@ -90,10 +89,24 @@ export function PosReturnScreen({ navigation, route }: ScreenProps<'PosReturn'>)
     () => mergeReturned(returnedQtyByItem(sale?.returnLines), ledger),
     [sale?.returnLines, ledger],
   );
-  const due = returnValuePaise(items, selection);
-  const problem = returnProblem({ items, selection, returned, reason, rows });
-  const eligible = !!sale && canReturnAgainst(sale);
   const picked = selectedLines(items, selection);
+  // The server prices the refund for exactly these lines; nothing here works the figure out.
+  const refundQ = useReturnQuote(saleId, picked);
+  const quoted = picked.length > 0 && !!refundQ.data && !refundQ.isPlaceholderData ? refundQ.data : null;
+  const due = picked.length > 0 ? (quoted?.refundPaise ?? 0) : 0;
+  const lineRefunds = useMemo(
+    () => (quoted ? Object.fromEntries(quoted.lines.map((l) => [l.originalSaleItemId, l.refundPaise])) : undefined),
+    [quoted],
+  );
+  const problem = returnProblem({
+    items,
+    selection,
+    returned,
+    refundPaise: picked.length === 0 ? 0 : (quoted?.refundPaise ?? null),
+    reason,
+    rows,
+  });
+  const eligible = !!sale && canReturnAgainst(sale);
   // Typed split amounts stop meaning anything once the refund due changes — start the split over.
   useEffect(() => {
     setRows((r) => collapseSplit(r));
@@ -109,6 +122,7 @@ export function PosReturnScreen({ navigation, route }: ScreenProps<'PosReturn'>)
       reason,
       items,
       selection,
+      refundPaise: due,
       rows,
     });
     try {
@@ -209,6 +223,7 @@ export function PosReturnScreen({ navigation, route }: ScreenProps<'PosReturn'>)
           returned={returned}
           selection={selection}
           onChange={setSelection}
+          lineRefunds={lineRefunds}
           disabled={submitting}
         />
 

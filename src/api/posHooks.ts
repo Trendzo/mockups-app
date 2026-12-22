@@ -14,6 +14,7 @@ import {
   lookupProducts,
   openDay,
   quoteBill,
+  quoteReturn,
   returnSale,
   voidSale,
 } from './pos';
@@ -23,6 +24,7 @@ import {
   PosExchangeRequest,
   PosHoldRequest,
   PosQuoteRequest,
+  PosReturnLineInput,
   PosReturnRequest,
 } from '../types/pos';
 
@@ -78,6 +80,21 @@ export function useBillQuote(body: PosQuoteRequest, enabled: boolean) {
     queryKey: ['pos', 'quote', body],
     queryFn: () => quoteBill(body),
     enabled: enabled && body.lines.length > 0,
+    staleTime: 0,
+    retry: 0,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/**
+ * The refund the server will give for these lines. Keeps the previous figure on screen while the next one is in
+ * flight (`isPlaceholderData`: not safe to submit against until it settles).
+ */
+export function useReturnQuote(saleId: string | undefined, lines: PosReturnLineInput[]) {
+  return useQuery({
+    queryKey: ['pos', 'return-quote', saleId, lines],
+    queryFn: () => quoteReturn(saleId as string, lines),
+    enabled: !!saleId && lines.length > 0,
     staleTime: 0,
     retry: 0,
     placeholderData: keepPreviousData,

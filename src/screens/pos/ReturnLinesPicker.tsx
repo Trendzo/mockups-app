@@ -5,7 +5,6 @@ import { PosSaleItem } from '../../types/pos';
 import {
   QtyMap,
   ReturnSelection,
-  lineRefundPaise,
   remainingQty,
   setPickQty,
   setPickRestock,
@@ -23,6 +22,7 @@ export function ReturnLinesPicker({
   returned,
   selection,
   onChange,
+  lineRefunds,
   disabled,
 }: {
   title: string;
@@ -30,6 +30,8 @@ export function ReturnLinesPicker({
   returned: QtyMap;
   selection: ReturnSelection;
   onChange: (next: ReturnSelection) => void;
+  /** The server's refund per line (by sale item id), shown once it has priced the selection. */
+  lineRefunds?: Record<string, number> | undefined;
   disabled?: boolean;
 }) {
   return (
@@ -79,7 +81,7 @@ export function ReturnLinesPicker({
                   onPress={() => !disabled && onChange(setPickRestock(selection, it.id, pick?.restock === false))}
                 />
                 <AppText variant="bodyMedium" color={colors.ink}>
-                  {formatPaise(lineRefundPaise(it, qty))}
+                  {lineRefunds?.[it.id] !== undefined ? formatPaise(lineRefunds[it.id] as number) : '…'}
                 </AppText>
               </View>
             ) : null}

@@ -126,6 +126,10 @@ describe('ReturnLinesPicker', () => {
 
   function mountPicker(selection: ReturnSelection, returned: Record<string, number>) {
     let sel = selection;
+    // The server's refund per line (a share of what was paid), shown once it has priced the selection.
+    const lineRefunds = Object.fromEntries(
+      Object.entries(selection).map(([id, p]) => [id, id === 'a' ? Math.round((900_00 * p.qty) / 3) : 400_00]),
+    );
     const onChange = jest.fn((next: ReturnSelection) => {
       sel = next;
     });
@@ -138,6 +142,7 @@ describe('ReturnLinesPicker', () => {
           returned={returned}
           selection={selection}
           onChange={onChange}
+          lineRefunds={lineRefunds}
         />,
       );
     });
