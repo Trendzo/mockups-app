@@ -38,6 +38,7 @@ import { useListings, useLowStockThreshold } from '../api/catalogHooks';
 import { useBulkJobs, useDismissBulkJob } from '../api/bulkMockupHooks';
 import { deleteListing, updateListing } from '../api/catalogManagement';
 import { useProductDraft } from '../store/productDraft';
+import { useAddProductActions } from '../components/AddProductSheet';
 import { aiCopyToast } from '../utils/aiCopy';
 import { BulkMockupJob } from '../types/bulkMockup';
 import { useStoreGate } from '../navigation/useStoreGate';
@@ -69,6 +70,8 @@ function totalStock(l: Listing): number {
 
 export function CatalogListScreen({ navigation }: ScreenProps<'Catalog'>) {
   const insets = useSafeAreaInsets();
+  // Same entry point as the + button on Home (photos -> AI studio shots flow).
+  const addProduct = useAddProductActions();
   // Server permissions AND the store's state (paused / suspended / terminated / closed
   // stores cannot write the catalogue - backend assertCanPublish).
   const { can } = usePermissions();
@@ -300,10 +303,13 @@ export function CatalogListScreen({ navigation }: ScreenProps<'Catalog'>) {
 
       {canCreate ? (
         <PressableScale
-          onPress={() => {
-            useProductDraft.getState().startCreate();
-            navigation.navigate('ProductWizardBasics');
-          }}
+          // New product now opens the same flow as Home's + button (select photos first).
+          onPress={addProduct.fromPhotos}
+          // Previous flow, kept so we can switch back without rewriting it: manual form first.
+          // onPress={() => {
+          //   useProductDraft.getState().startCreate();
+          //   navigation.navigate('ProductWizardBasics');
+          // }}
           style={[styles.fab, { bottom: insets.bottom + 86 }]}
         >
           <Icon name="add" size={20} color={colors.accentInk} />
