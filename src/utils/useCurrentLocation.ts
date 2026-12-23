@@ -85,8 +85,8 @@ export function useCurrentLocation() {
     () =>
       run(async (): Promise<PickedLocation> => {
         const at = await readCurrentPosition();
-        const place = await reverseGeocode(at.lat, at.lng);
-        // No address for these coordinates: the pin is still worth keeping.
+        // No address for these coordinates, or the lookup failed: the pin is still worth keeping.
+        const place = await reverseGeocode(at.lat, at.lng).catch(() => null);
         return place ? placeToLocation(place, at) : { ...at, address: 'Pinned location' };
       }),
     [run],
