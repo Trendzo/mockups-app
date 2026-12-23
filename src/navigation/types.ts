@@ -89,6 +89,7 @@ export type RootStackParamList = {
   BulkJobs: undefined;
   // Earnings & payouts: unsettled amount owed, per-order breakdown, next payout.
   Earnings: undefined;
+  Purchases: undefined;
   // sink 'custom' delivers the shot to a registered cameraSink handler (e.g.
   // variant photos) instead of the mockup capture draft.
   Capture: { slot: 'front' | 'back' | 'pattern' | 'logo' | 'tag'; sink?: 'custom' };
