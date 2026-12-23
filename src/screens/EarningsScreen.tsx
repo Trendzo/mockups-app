@@ -60,7 +60,7 @@ function ProfitPanel() {
     <Panel title="Profit this month">
       <DetailRow label="Sales before GST" value={formatPaise(data.netSalesPaise)} />
       <DetailRow label="Gross margin" value={formatPaise(data.grossMarginPaise)} />
-      <DetailRow label="ClosetX fees and expenses" value={minus(data.platformFeesPaise + data.expensesPaise)} />
+      <DetailRow label="Fees, expenses and write-offs" value={minus(data.platformFeesPaise + data.expensesPaise + data.writeOffPaise)} />
       <DetailRow label="Operating profit" value={formatPaise(data.operatingProfitPaise)} />
       {data.uncostedUnits > 0 ? (
         <AppText variant="meta">{data.uncostedUnits} units sold have no cost yet and are left out of the margin.</AppText>

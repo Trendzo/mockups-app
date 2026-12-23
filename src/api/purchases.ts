@@ -59,6 +59,7 @@ export type ProfitSummary = {
   grossMarginPaise: number;
   platformFeesPaise: number;
   expensesPaise: number;
+  writeOffPaise: number;
   operatingProfitPaise: number;
   uncostedUnits: number;
 };
