@@ -248,6 +248,14 @@ export function ProfileScreen({ navigation }: ScreenProps<'Profile'>) {
               onPress={() => navigation.navigate('PosSales')}
             />
           ) : null}
+          {can('expenses.record') ? (
+            <ListRow
+              icon="receipt-outline"
+              label="Purchases & expenses"
+              hint="Supplier bills, expenses and payments"
+              onPress={() => navigation.navigate('Purchases')}
+            />
+          ) : null}
           <ListRow
             icon="wallet-outline"
             label="Earnings & payouts"

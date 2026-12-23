@@ -12,6 +12,7 @@ import { MainTabs } from './MainTabs';
 import { SelectPhotosScreen } from '../screens/SelectPhotosScreen';
 import { BulkJobsScreen } from '../screens/BulkJobsScreen';
 import { EarningsScreen } from '../screens/EarningsScreen';
+import { PurchasesScreen } from '../screens/PurchasesScreen';
 import { CaptureScreen } from '../screens/CaptureScreen';
 import { ConfigureScreen } from '../screens/ConfigureScreen';
 import { GeneratingScreen } from '../screens/GeneratingScreen';
@@ -258,6 +259,7 @@ export function RootNavigator() {
         {productScreens(resume?.input)}
         <Stack.Screen name="BulkJobs" component={BulkJobsScreen} />
         <Stack.Screen name="Earnings" component={EarningsScreen} />
+        <Stack.Screen name="Purchases" component={PurchasesScreen} />
         <Stack.Screen
           name="PublishSuccess"
           component={PublishSuccessScreen}

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import {
   AppText,
@@ -22,12 +23,15 @@ import {
 } from '../components';
 import { ScreenProps } from '../navigation/types';
 import {
+  useAccountStatements,
   useCreateEarlyDisbursement,
   useEarlyDisbursements,
   useFees,
   usePayouts,
   useUpcomingPayout,
 } from '../api/earningsHooks';
+import { openBillingStatementPdf } from '../api/invoices';
+import { getProfit, istToday } from '../api/purchases';
 import { errorMessage } from '../api/request';
 import {
   EarlyDisbursementRequest,
@@ -46,6 +50,24 @@ const ORDERS_PREVIEW = 10;
 const EARLY_PREVIEW = 3;
 
 type OrderLine = UpcomingPayout['orderBreakdown'][number];
+
+/** This month so far. The full report, with products and sales, is on the web. */
+function ProfitPanel() {
+  const to = istToday();
+  const { data } = useQuery({ queryKey: ['profit', to], queryFn: () => getProfit(`${to.slice(0, 8)}01`, to) });
+  if (!data) return null;
+  return (
+    <Panel title="Profit this month">
+      <DetailRow label="Sales before GST" value={formatPaise(data.netSalesPaise)} />
+      <DetailRow label="Gross margin" value={formatPaise(data.grossMarginPaise)} />
+      <DetailRow label="Fees, expenses and write-offs" value={minus(data.platformFeesPaise + data.expensesPaise + data.writeOffPaise)} />
+      <DetailRow label="Operating profit" value={formatPaise(data.operatingProfitPaise)} />
+      {data.uncostedUnits > 0 ? (
+        <AppText variant="meta">{data.uncostedUnits} units sold have no cost yet and are left out of the margin.</AppText>
+      ) : null}
+    </Panel>
+  );
+}
 
 const minus = (paise: number) => `− ${formatPaise(Math.abs(paise))}`;
 const signed = (paise: number) => `${paise > 0 ? '+' : '−'} ${formatPaise(Math.abs(paise))}`;
@@ -76,6 +98,7 @@ export function EarningsScreen({ navigation }: ScreenProps<'Earnings'>) {
   const earlyQ = useEarlyDisbursements(canEarly);
   const payoutsQ = usePayouts(canPayouts);
   const feesQ = useFees(canFees);
+  const statement = useAccountStatements(canPayouts).data?.[0];
   const createEarly = useCreateEarlyDisbursement();
   const up = upcomingQ.data;
 
@@ -240,6 +263,9 @@ export function EarningsScreen({ navigation }: ScreenProps<'Earnings'>) {
             tone="negative"
           />
           <DetailRow label="TCS" value={up ? minus(up.tcsPaise) : '—'} tone="negative" />
+          {up && up.tdsPaise ? (
+            <DetailRow label="TDS (194-O)" value={minus(up.tdsPaise)} tone="negative" />
+          ) : null}
           {up && up.heldPaise > 0 ? (
             <DetailRow label="Held back (disputes)" value={minus(up.heldPaise)} tone="negative" />
           ) : null}
@@ -369,9 +395,23 @@ export function EarningsScreen({ navigation }: ScreenProps<'Earnings'>) {
           </Panel>
         ) : null}
 
+        {can('finance.view') ? <ProfitPanel /> : null}
+
         {/* Permission-gated: simply absent when the rates can't be read. */}
         {feesQ.data ? <FeesPanel fees={feesQ.data} /> : null}
 
+        {statement ? (
+          <ListRow
+            icon="download-outline"
+            label={`Account statement ${statement.period}`}
+            hint={`${statement.closingPaise < 0 ? 'You owed' : 'Owed to you'} ${formatPaise(Math.abs(statement.closingPaise))} at month end. Tap for the PDF.`}
+            onPress={() =>
+              void openBillingStatementPdf(statement.id, statement.period).catch((e: unknown) =>
+                toast.show(errorMessage(e, "Couldn't open the statement PDF"), 'error'),
+              )
+            }
+          />
+        ) : null}
         <ListRow
           icon="document-text-outline"
           label="Billing statements"

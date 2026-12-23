@@ -10,6 +10,7 @@ export interface UpcomingPayout {
   grossPaise: number; // total sales in the window
   commissionPaise: number; // platform fee
   tcsPaise: number;
+  tdsPaise?: number;
   heldPaise: number; // held back (disputes)
   pendingAdjustmentsPaise: number; // signed: credit +, debit −
   // Per-order contribution. NOTE the short keys (values are still paise).
@@ -104,6 +105,7 @@ export interface PayoutDeductions {
     commissionPaise: number;
     commissionTaxPaise: number;
     tcsPaise: number;
+    tdsPaise?: number;
     refundsHeldPaise: number;
     priorOverPayoutsPaise: number;
     disputeHoldPaise: number;
@@ -206,11 +208,12 @@ export interface BillingStatement {
   ordersCount: number;
   grossPaise: number;
   commissionPaise: number;
-  /**
-   * Tax on the platform fee. NOTE the server fills this from the payout's
-   * commission tax (GST on commission) while the web portal labels it "TCS".
-   */
+  /** GST on the platform fee. */
+  commissionTaxPaise: number;
+  /** TCS collected under GST. */
   tcsPaise: number;
+  /** TDS deducted under 194-O. */
+  tdsPaise: number;
   refundsPaise: number;
   holdsPaise: number;
   adjustmentsPaise: number;
@@ -240,7 +243,9 @@ export function toBillingStatement(raw: unknown): BillingStatement {
     ordersCount: num(r.ordersCount),
     grossPaise: num(r.grossPaise),
     commissionPaise: num(r.commissionPaise),
+    commissionTaxPaise: num(r.commissionTaxPaise),
     tcsPaise: num(r.tcsPaise),
+    tdsPaise: num(r.tdsPaise),
     refundsPaise: num(r.refundsPaise),
     holdsPaise: num(r.holdsPaise),
     adjustmentsPaise: num(r.adjustmentsPaise),
@@ -381,3 +386,11 @@ export function invoiceKindMeta(kind: string): { label: string; tone: StatusTone
 /** Total GST (CGST + SGST + IGST) on an invoice. */
 export const invoiceGstPaise = (i: Pick<TaxInvoice, 'cgstPaise' | 'sgstPaise' | 'igstPaise'>) =>
   i.cgstPaise + i.sgstPaise + i.igstPaise;
+
+/** GET /retailer/statements — the netted account statements ClosetX has closed, newest first. */
+export interface AccountStatementRow {
+  id: string;
+  period: string;
+  /** What ClosetX owed the store at the end of the month; negative when the store owes. */
+  closingPaise: number;
+}

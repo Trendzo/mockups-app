@@ -126,7 +126,7 @@ function StatementCard({ s, onPress }: { s: BillingStatement; onPress: () => voi
         {plural(s.ordersCount, 'order')} · Gross {formatPaise(s.grossPaise)}
       </AppText>
       <AppText variant="meta" color={colors.meta}>
-        Fee {minus(s.commissionPaise)} · Taxes {minus(s.tcsPaise)} · Refunds {minus(s.refundsPaise)}
+        Fee {minus(s.commissionPaise)} · Taxes {minus(s.commissionTaxPaise + s.tcsPaise + s.tdsPaise)} · Refunds {minus(s.refundsPaise)}
       </AppText>
     </PressableScale>
   );

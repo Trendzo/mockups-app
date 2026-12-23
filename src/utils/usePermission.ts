@@ -41,7 +41,10 @@ export type PermissionKey =
   | 'pos.settings'
   | 'pos.labels'
   | 'reports.view'
-  | 'notifications.read';
+  | 'notifications.read'
+  | 'finance.view'
+  | 'purchases.manage'
+  | 'expenses.record';
 
 // Mirrors backend RETAILER_OWNER_RESERVED / RETAILER_STAFF_ALLOWED (shared/permissions.ts).
 // Used only until the server map loads (or if it cannot be fetched); the map wins after.
@@ -76,6 +79,7 @@ const STAFF_ALLOWED = new Set([
   'pos.sell',
   'pos.view',
   'pos.labels',
+  'expenses.record',
 ]);
 
 /** The default answer for a role, before/without the server's permission map. */
