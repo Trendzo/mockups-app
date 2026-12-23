@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import {
   AppText,
@@ -30,6 +31,7 @@ import {
   useUpcomingPayout,
 } from '../api/earningsHooks';
 import { openBillingStatementPdf } from '../api/invoices';
+import { getProfit, istToday } from '../api/purchases';
 import { errorMessage } from '../api/request';
 import {
   EarlyDisbursementRequest,
@@ -48,6 +50,24 @@ const ORDERS_PREVIEW = 10;
 const EARLY_PREVIEW = 3;
 
 type OrderLine = UpcomingPayout['orderBreakdown'][number];
+
+/** This month so far. The full report, with products and sales, is on the web. */
+function ProfitPanel() {
+  const to = istToday();
+  const { data } = useQuery({ queryKey: ['profit', to], queryFn: () => getProfit(`${to.slice(0, 8)}01`, to) });
+  if (!data) return null;
+  return (
+    <Panel title="Profit this month">
+      <DetailRow label="Sales before GST" value={formatPaise(data.netSalesPaise)} />
+      <DetailRow label="Gross margin" value={formatPaise(data.grossMarginPaise)} />
+      <DetailRow label="ClosetX fees and expenses" value={minus(data.platformFeesPaise + data.expensesPaise)} />
+      <DetailRow label="Operating profit" value={formatPaise(data.operatingProfitPaise)} />
+      {data.uncostedUnits > 0 ? (
+        <AppText variant="meta">{data.uncostedUnits} units sold have no cost yet and are left out of the margin.</AppText>
+      ) : null}
+    </Panel>
+  );
+}
 
 const minus = (paise: number) => `− ${formatPaise(Math.abs(paise))}`;
 const signed = (paise: number) => `${paise > 0 ? '+' : '−'} ${formatPaise(Math.abs(paise))}`;
@@ -374,6 +394,8 @@ export function EarningsScreen({ navigation }: ScreenProps<'Earnings'>) {
             ) : null}
           </Panel>
         ) : null}
+
+        {can('finance.view') ? <ProfitPanel /> : null}
 
         {/* Permission-gated: simply absent when the rates can't be read. */}
         {feesQ.data ? <FeesPanel fees={feesQ.data} /> : null}

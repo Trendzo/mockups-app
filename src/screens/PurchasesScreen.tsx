@@ -24,6 +24,7 @@ import {
   DraftLine,
   EXPENSE_CATEGORIES,
   ExpenseCategory,
+  istToday,
   listSuppliers,
   PayMethod,
   PickedPhoto,
@@ -40,7 +41,6 @@ type Mode = 'bill' | 'expense' | 'payment';
 
 const toPaise = (rupees: string): number | null =>
   /^\d{1,10}(\.\d{1,2})?$/.test(rupees.trim()) ? Math.round(Number(rupees) * 100) : null;
-const istToday = () => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
 
 /** Uploads once, when saving, so a retaken photo leaves nothing behind. */
 function usePhoto() {
