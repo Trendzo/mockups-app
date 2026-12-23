@@ -23,7 +23,7 @@ export async function uploadAttachment(photo: PickedPhoto): Promise<string> {
   return unwrapEnvelope<{ id: string }>(await postMultipart('/retailer/finance/attachments', form)).id;
 }
 
-/** A draft bill: finished and posted later, here or on the web. */
+/** A draft bill: finished and posted later on the web. */
 export const createDraftBill = (body: {
   clientKey: string;
   supplierId: string | null;
