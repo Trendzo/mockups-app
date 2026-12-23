@@ -263,34 +263,32 @@ export function ProfileScreen({ navigation }: ScreenProps<'Profile'>) {
         </View>
         ) : null}
 
-        {/* Products */}
-        <View style={styles.actions}>
-          <SectionHeader label="Products" />
-          {verified ? (
+        {/* Products: every tool here works on the inventory API, which needs a verified store. */}
+        {verified ? (
+          <View style={styles.actions}>
+            <SectionHeader label="Products" />
             <ListRow
               icon="layers-outline"
               label="Inventory"
               hint="Stock, prices and low-stock alerts"
               onPress={() => navigation.navigate('Inventory')}
             />
-          ) : null}
-          {canCreateProducts && verified ? (
-            <ListRow
-              icon="albums-outline"
-              label="Create many products"
-              hint="Beta · queue AI product photos for many garments"
-              onPress={() => navigation.navigate('SelectPhotos', { bulk: true })}
-            />
-          ) : null}
-          {verified ? (
+            {canCreateProducts ? (
+              <ListRow
+                icon="albums-outline"
+                label="Create many products"
+                hint="Beta · queue AI product photos for many garments"
+                onPress={() => navigation.navigate('SelectPhotos', { bulk: true })}
+              />
+            ) : null}
             <ListRow
               icon="download-outline"
               label="Export catalog (CSV)"
               hint="Download your products or inventory"
               onPress={() => setExportOpen(true)}
             />
-          ) : null}
-        </View>
+          </View>
+        ) : null}
 
         {/* Account */}
         <View style={styles.actions}>
