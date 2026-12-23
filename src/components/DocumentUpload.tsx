@@ -74,7 +74,7 @@ export function DocumentUpload({
     ? 'warning'
     : 'neutral';
   // Optional docs show no chip (they used to read "optional"); still not required.
-  const chipLabel = status ?? (value ? 'uploaded' : required ? 'required' : null);
+  const chipLabel = status?.replace(/_/g, ' ') ?? (value ? 'uploaded' : required ? 'required' : null);
 
   return (
     // The whole row is tappable to open the picker - not just the thumbnail.
