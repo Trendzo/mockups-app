@@ -46,6 +46,8 @@ export function ProfileScreen({ navigation }: ScreenProps<'Profile'>) {
   const storeName = store?.name ?? store?.legalName ?? store?.registeredName;
   const posEnabled = store?.posBillingEnabled === true;
   const canCreateProducts = can('listings.create') && gate.abilities.editCatalog;
+  // Money, inventory and the bulk queue need a verified store (server: verification_required).
+  const verified = gate.state !== 'unverified';
 
   // Prefer the fresh /retailer/me, fall back to the persisted auth snapshot.
   // Phone is the sign-in identity; the business name, email and GSTIN arrive with verification.
@@ -227,6 +229,7 @@ export function ProfileScreen({ navigation }: ScreenProps<'Profile'>) {
         </View>
 
         {/* Sales & money */}
+        {verified ? (
         <View style={styles.actions}>
           <SectionHeader label="Sales & money" />
           {gate.mode === 'restricted' && !gate.abilities.counterBilling ? null : (
@@ -258,17 +261,20 @@ export function ProfileScreen({ navigation }: ScreenProps<'Profile'>) {
             onPress={() => navigation.navigate('Payouts')}
           />
         </View>
+        ) : null}
 
         {/* Products */}
         <View style={styles.actions}>
           <SectionHeader label="Products" />
-          <ListRow
-            icon="layers-outline"
-            label="Inventory"
-            hint="Stock, prices and low-stock alerts"
-            onPress={() => navigation.navigate('Inventory')}
-          />
-          {canCreateProducts ? (
+          {verified ? (
+            <ListRow
+              icon="layers-outline"
+              label="Inventory"
+              hint="Stock, prices and low-stock alerts"
+              onPress={() => navigation.navigate('Inventory')}
+            />
+          ) : null}
+          {canCreateProducts && verified ? (
             <ListRow
               icon="albums-outline"
               label="Create many products"
@@ -276,12 +282,14 @@ export function ProfileScreen({ navigation }: ScreenProps<'Profile'>) {
               onPress={() => navigation.navigate('SelectPhotos', { bulk: true })}
             />
           ) : null}
-          <ListRow
-            icon="download-outline"
-            label="Export catalog (CSV)"
-            hint="Download your products or inventory"
-            onPress={() => setExportOpen(true)}
-          />
+          {verified ? (
+            <ListRow
+              icon="download-outline"
+              label="Export catalog (CSV)"
+              hint="Download your products or inventory"
+              onPress={() => setExportOpen(true)}
+            />
+          ) : null}
         </View>
 
         {/* Account */}

@@ -77,6 +77,8 @@ export function CatalogListScreen({ navigation }: ScreenProps<'Catalog'>) {
   const { can } = usePermissions();
   const gate = useStoreGate();
   const catalogOpen = gate.abilities.editCatalog;
+  // Inventory and the bulk queue are verified-only server-side; don't call them before that.
+  const verified = gate.state !== 'unverified';
   const canCreate = can('listings.create') && catalogOpen;
   const canPublish = can('listings.edit') && can('listings.publish') && catalogOpen;
   const canDelete = can('listings.retire') && catalogOpen;
@@ -128,14 +130,14 @@ export function CatalogListScreen({ navigation }: ScreenProps<'Catalog'>) {
   const listingsQ = useListings(status === 'all' ? undefined : status);
   const pull = usePullRefresh(listingsQ.refetch);
   // The store's saved low-stock alert level (Inventory → settings), default 5.
-  const { threshold: lowStock } = useLowStockThreshold();
+  const { threshold: lowStock } = useLowStockThreshold(verified);
   const all = listingsQ.data ?? [];
 
   // Ready bulk-mockup jobs surface here as draft rows to finish. Only under the
   // All / Draft filters and when not searching (jobs have no product name yet).
-  const readyJobsQ = useBulkJobs('ready', canCreate);
+  const readyJobsQ = useBulkJobs('ready', canCreate && verified);
   const dismissJob = useDismissBulkJob();
-  const showJobs = canCreate && (status === 'all' || status === 'draft') && search.trim() === '';
+  const showJobs = canCreate && verified && (status === 'all' || status === 'draft') && search.trim() === '';
   const readyJobs = showJobs ? readyJobsQ.data ?? [] : [];
 
   const finishJob = (job: BulkMockupJob) => {
