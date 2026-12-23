@@ -20,14 +20,19 @@ import type { PushPlatform } from './types';
 const platform: PushPlatform | null =
   Platform.OS === 'android' ? 'android' : Platform.OS === 'ios' ? 'ios' : null;
 
+/** Push belongs to an account: a guest has nothing to be notified about (and the server refuses). */
+const pushToken = (s: ReturnType<typeof useAuth.getState>) =>
+  s.retailer?.status === 'guest' ? null : s.token;
+
 export const pushManager: PushManager = createPushManager({
   platform,
   getMessaging: loadMessaging,
   getNotifee: loadNotifee,
   api: { register: registerPushToken, revoke: revokePushToken },
   auth: {
-    getToken: () => useAuth.getState().token,
-    subscribe: (listener) => useAuth.subscribe((state, prev) => listener(state.token, prev.token)),
+    getToken: () => pushToken(useAuth.getState()),
+    subscribe: (listener) =>
+      useAuth.subscribe((state, prev) => listener(pushToken(state), pushToken(prev))),
   },
   storage: {
     get: (k) => AsyncStorage.getItem(k),

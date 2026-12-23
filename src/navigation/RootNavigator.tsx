@@ -181,18 +181,21 @@ export function RootNavigator() {
   };
 
   // Logged out, or a GUEST workspace → the auth stack, with the guest home when this device has
-  // a guest. Keyed on the guest so starting / ending one remounts the stack on the right screen
-  // (guest home vs Login) instead of leaving a stale route behind. A guest's session is real
-  // (see store/auth), but it has no store to gate on: the server's tier policy is its limit.
+  // a guest. A guest's session is real (see store/auth), but it has no store to gate on: the
+  // server's tier policy is its limit.
   if (!token || isGuest) {
+    // No initialRouteName: the first declared screen is the start (guest home, else Login).
+    // The router reads that option only once, so it could not follow a guest starting here.
     return (
-      <Stack.Navigator
-        key={isGuest ? 'guest' : 'anon'}
-        screenOptions={options}
-        initialRouteName={isGuest ? 'Main' : 'Login'}
-      >
+      <Stack.Navigator key="signed-out" screenOptions={options}>
         {isGuest ? <Stack.Screen name="Main" component={GuestHomeScreen} /> : null}
-        <Stack.Screen name="Login" component={LoginScreen} />
+        {/* The key drops a Login route left from the other variant, so starting a guest lands on
+            the guest home instead of staying on the sign-in screen it was started from. */}
+        <Stack.Screen
+          name="Login"
+          component={LoginScreen}
+          navigationKey={isGuest ? 'guest' : 'anon'}
+        />
         <Stack.Screen name="Signup" component={SignupScreen} />
         <Stack.Screen
           name="LocationPicker"
