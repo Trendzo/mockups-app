@@ -394,6 +394,7 @@ function CalculationPanel({ b }: { b: PayoutDeductions['breakdown'] }) {
     { label: 'Platform commission', paise: b.commissionPaise ?? 0, always: true },
     { label: 'GST on commission', paise: b.commissionTaxPaise ?? 0 },
     { label: 'TCS', paise: b.tcsPaise ?? 0, always: true },
+    { label: 'TDS (194-O)', paise: b.tdsPaise ?? 0 },
     { label: 'Refunds held back', paise: b.refundsHeldPaise ?? 0 },
     { label: 'Overpaid earlier', paise: b.priorOverPayoutsPaise ?? 0 },
     { label: 'Held for disputes', paise: b.disputeHoldPaise ?? 0 },

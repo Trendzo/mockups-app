@@ -160,11 +160,9 @@ function MoneyFlow({ s }: { s: BillingStatementDetail }) {
     <Panel title="Money flow">
       <DetailRow label="Gross sales" value={formatPaise(s.grossPaise)} />
       <DetailRow label="Platform commission" value={minus(s.commissionPaise)} tone="negative" />
-      <DetailRow
-        label="Taxes on fees (GST / TCS)"
-        value={minus(s.tcsPaise)}
-        tone="negative"
-      />
+      <DetailRow label="GST on commission" value={minus(s.commissionTaxPaise)} tone="negative" />
+      <DetailRow label="TCS" value={minus(s.tcsPaise)} tone="negative" />
+      {s.tdsPaise !== 0 ? <DetailRow label="TDS (194-O)" value={minus(s.tdsPaise)} tone="negative" /> : null}
       <DetailRow label="Refunds deducted" value={minus(s.refundsPaise)} tone="negative" />
       {s.holdsPaise !== 0 ? (
         <DetailRow label="Held back" value={minus(s.holdsPaise)} tone="negative" />

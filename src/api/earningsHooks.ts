@@ -8,7 +8,7 @@ import {
   getUpcomingPayout,
   listBillingStatements,
   listEarlyDisbursements,
-  listPayouts,
+  listPayouts, listAccountStatements,
 } from './earnings';
 import { getInvoice, listInvoices } from './invoices';
 import { pollUnlessForbidden, retryUnlessClientError } from './request';
@@ -80,6 +80,16 @@ export function usePayoutDeductions(id?: string) {
     queryFn: () => getPayoutDeductions(id as string),
     enabled: !!id,
     retry: retryUnlessClientError,
+  });
+}
+
+export function useAccountStatements(enabled = true) {
+  return useQuery({
+    queryKey: ['earnings', 'statements'],
+    queryFn: listAccountStatements,
+    enabled,
+    retry: retryUnlessClientError,
+    staleTime: 10 * 60_000,
   });
 }
 

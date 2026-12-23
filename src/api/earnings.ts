@@ -2,6 +2,7 @@ import { getJson, postJson, unwrapEnvelope } from './client';
 import { normalizeAuthError } from './auth';
 import { http, req } from './request';
 import {
+  AccountStatementRow,
   BillingStatement,
   BillingStatementDetail,
   EarlyDisbursementRequest,
@@ -85,6 +86,10 @@ export async function listBillingStatements(limit = 50): Promise<BillingStatemen
   );
   return rowsOf(data).map(toBillingStatement);
 }
+
+/** GET /retailer/statements — closed account statements, newest first. */
+export const listAccountStatements = () =>
+  req<AccountStatementRow[]>(() => http.get('/retailer/statements'));
 
 /** GET /retailer/billing-statements/:id — the statement plus its dispute outcomes. */
 export async function getBillingStatement(id: string): Promise<BillingStatementDetail> {

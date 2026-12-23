@@ -22,12 +22,14 @@ import {
 } from '../components';
 import { ScreenProps } from '../navigation/types';
 import {
+  useAccountStatements,
   useCreateEarlyDisbursement,
   useEarlyDisbursements,
   useFees,
   usePayouts,
   useUpcomingPayout,
 } from '../api/earningsHooks';
+import { openBillingStatementPdf } from '../api/invoices';
 import { errorMessage } from '../api/request';
 import {
   EarlyDisbursementRequest,
@@ -76,6 +78,7 @@ export function EarningsScreen({ navigation }: ScreenProps<'Earnings'>) {
   const earlyQ = useEarlyDisbursements(canEarly);
   const payoutsQ = usePayouts(canPayouts);
   const feesQ = useFees(canFees);
+  const statement = useAccountStatements(canPayouts).data?.[0];
   const createEarly = useCreateEarlyDisbursement();
   const up = upcomingQ.data;
 
@@ -240,6 +243,9 @@ export function EarningsScreen({ navigation }: ScreenProps<'Earnings'>) {
             tone="negative"
           />
           <DetailRow label="TCS" value={up ? minus(up.tcsPaise) : '—'} tone="negative" />
+          {up && up.tdsPaise ? (
+            <DetailRow label="TDS (194-O)" value={minus(up.tdsPaise)} tone="negative" />
+          ) : null}
           {up && up.heldPaise > 0 ? (
             <DetailRow label="Held back (disputes)" value={minus(up.heldPaise)} tone="negative" />
           ) : null}
@@ -372,6 +378,18 @@ export function EarningsScreen({ navigation }: ScreenProps<'Earnings'>) {
         {/* Permission-gated: simply absent when the rates can't be read. */}
         {feesQ.data ? <FeesPanel fees={feesQ.data} /> : null}
 
+        {statement ? (
+          <ListRow
+            icon="download-outline"
+            label={`Account statement ${statement.period}`}
+            hint={`${statement.closingPaise < 0 ? 'You owed' : 'Owed to you'} ${formatPaise(Math.abs(statement.closingPaise))} at month end. Tap for the PDF.`}
+            onPress={() =>
+              void openBillingStatementPdf(statement.id, statement.period).catch((e: unknown) =>
+                toast.show(errorMessage(e, "Couldn't open the statement PDF"), 'error'),
+              )
+            }
+          />
+        ) : null}
         <ListRow
           icon="document-text-outline"
           label="Billing statements"
