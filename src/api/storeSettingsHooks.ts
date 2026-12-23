@@ -5,7 +5,6 @@ import {
   deletePickupSlot,
   getChangeRequestCurrentValues,
   getStoreBank,
-  getStoreDocuments,
   getStoreHours,
   listHolidays,
   listPickupSlots,
@@ -14,7 +13,6 @@ import {
   removeHoliday,
   requestPosActivation,
   resumeStore,
-  submitStoreDocument,
   updateStoreProfile,
 } from './storeSettings';
 import {
@@ -64,24 +62,6 @@ export function useStoreBank(enabled = true) {
     enabled,
     retry: retryUnlessClientError,
     staleTime: 5 * 60_000,
-  });
-}
-
-export function useStoreDocuments(enabled = true) {
-  return useQuery({
-    queryKey: ['store', 'documents'],
-    queryFn: getStoreDocuments,
-    enabled,
-    retry: retryUnlessClientError,
-    staleTime: 60_000,
-  });
-}
-
-export function useSubmitStoreDocument() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, url }: { id: string; url: string }) => submitStoreDocument(id, url),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['store', 'documents'] }),
   });
 }
 

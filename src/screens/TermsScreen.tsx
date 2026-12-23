@@ -15,7 +15,7 @@ import {
   getTerms,
 } from '../api/onboarding';
 import { useRetailerMe } from '../api/onboardingHooks';
-import { useAuth } from '../store/auth';
+import { signOut } from '../api/session';
 import { colors, radii, spacing } from '../theme/theme';
 
 type LegalKind = 'terms' | 'privacy';
@@ -124,7 +124,6 @@ export function LegalDocViewerScreen({ navigation, route }: ScreenProps<'LegalDo
 function LegalGateScreen() {
   const qc = useQueryClient();
   const toast = useToast();
-  const logout = useAuth((s) => s.logout);
   const me = useRetailerMe();
   const [agreed, setAgreed] = useState(false);
 
@@ -185,7 +184,7 @@ function LegalGateScreen() {
         if (v) await API[k].decline(v);
       }
     },
-    onSettled: () => logout(),
+    onSettled: () => signOut(),
   });
   function onDecline() {
     const what = bothRequired

@@ -9,26 +9,35 @@
  * swapping the whole app for the "pending approval" screen.
  *
  * MODES
- *   pending     retailer not approved yet (pending_approval), or no store provisioned yet
- *               -> PendingApprovalScreen (+ Kyc), exactly as before.
+ *   setup       no usable account or store yet (unknown account status, or no store
+ *               provisioned) -> a "not ready" screen with retry / log out. Signup creates the
+ *               account AND the store, so a normal user never lands here.
  *   legal       store is operating (onboarding / active / paused) but the current Retailer
  *               Terms and/or Privacy Policy are not accepted -> TermsScreen only. Same gate
  *               as before for onboarding/active; it now also covers a PAUSED store, which
  *               trades again (the web shows the same modal regardless of lifecycle). Never
  *               shown to suspended / terminated / closed stores: they cannot go live, and a
  *               terminated account's accept POST is a 403, so the gate would be a trap.
- *   full        retailer active + store onboarding/active -> the whole app, no banner.
- *   restricted  retailer active + store paused/suspended/terminated, or account
- *               terminated/closed -> the whole app (initial route Main) with a banner that
- *               says why and points at StoreStatus / AccountStatus / Kyc.
+ *   full        retailer active + store onboarding/active + verified -> the whole app, no banner.
+ *   restricted  the whole app (initial route Main) with a banner that says why and points at
+ *               StoreStatus / AccountStatus / Verification. Covers retailer active + store
+ *               paused/suspended/terminated, account terminated/closed, and an UNVERIFIED
+ *               store (signed up, verification not approved yet): it builds its catalogue but
+ *               cannot take orders, bill, or be paid until verification is approved.
+ *
+ * A GUEST (account status 'guest') never reaches this gate: the navigator gives it its own
+ * stack, and the server's tier gate (403 signup_required) is the enforcement.
  *
  * PER-STATE TABLE (account state wins over store state; closed wins over its own suspended
  * store, which the closure cascade creates).
  *
  *  state               who/what                          mode        banner CTA
  *  ------------------  --------------------------------  ----------  ------------------------
- *  retailer_pending    retailer.status = pending_approval pending     -
- *  no_store            retailer active, store missing     pending     -
+ *  account_unknown     no / unknown account status        setup       -
+ *  no_store            retailer active, store missing     setup       -
+ *  unverified          store onboarding | active, tier    restricted  Verify your store
+ *                      'unverified' (verification not
+ *                      approved yet)
  *  ready               store onboarding | active          full        -
  *  store_paused        store paused (self-serve/KYC)      restricted  Resume / Resubmit KYC
  *  store_suspended     store suspended by admin           restricted  Open status & appeal
@@ -37,13 +46,14 @@
  *  account_closed      retailer.status = closed           restricted  Request reopen
  *
  *  abilities           viewOrders handleOrders counterBilling editCatalog readOnly appeal reopen
+ *  unverified             NO         no         no              yes        no       -      -
  *  ready                  yes        yes        active only     yes        no       -      -
  *  store_paused           yes        yes        yes (backend)   NO         no       -      -
  *  store_suspended        yes        yes (1)    no              NO         no       yes    -
  *  store_terminated       yes        no         no              NO         YES      yes    -
  *  account_terminated     yes        no         no              NO         YES      yes    -
  *  account_closed         NO (2)     no         no              NO         YES      no (3) yes
- *  pending / no_store     no         no         no              no         -        -      -
+ *  setup states           no         no         no              no         -        -      -
  *
  *  (1) The backend only checks the ACCOUNT (not the store) for order actions, so in-flight
  *      orders of a suspended store can still be finished; the web only hides the nav entry.
@@ -52,7 +62,9 @@
  *      nothing to contest. The AccountStatus thread stays open as a message channel
  *      (it follows the server's `canAppeal`), the CTA is "Request reopen".
  *
- *  Backend facts these rows encode: catalogue writes need store onboarding|active
+ *  Backend facts these rows encode: an unverified store may use only the routes pinned open by
+ *  backend/test/route-policy.test.ts (catalogue, store profile, verification, ...) and gets
+ *  403 verification_required on the rest; catalogue writes need store onboarding|active
  *  (assertCanPublish); POS selling needs store active|paused (create-pos-sale.ts);
  *  a terminated ACCOUNT is read-only for every non-GET except POST /account/appeal;
  *  appeals are open only for a suspended/terminated store; resume is owner-only
@@ -63,11 +75,12 @@
  * settings, catalogue, billing, etc. Combine with the permission check: `can(key) && !readOnly`.
  */
 
-export type AppMode = 'pending' | 'legal' | 'full' | 'restricted';
+export type AppMode = 'setup' | 'legal' | 'full' | 'restricted';
 
 export type GateState =
-  | 'retailer_pending'
+  | 'account_unknown'
   | 'no_store'
+  | 'unverified'
   | 'ready'
   | 'store_paused'
   | 'store_suspended'
@@ -76,7 +89,7 @@ export type GateState =
   | 'account_closed';
 
 /** Where a banner CTA goes (all registered routes). */
-export type GateTarget = 'StoreStatus' | 'AccountStatus' | 'Kyc';
+export type GateTarget = 'StoreStatus' | 'AccountStatus' | 'Verification';
 
 export interface GateBanner {
   tone: 'warning' | 'danger';
@@ -126,6 +139,8 @@ export interface StoreGate {
 
 /** Structural subset of `RetailerMe` (src/types/onboarding.ts) - keeps this file import-free. */
 export interface GateMe {
+  /** Server-derived: 'unverified' = signed up, store not approved yet. Absent = verified. */
+  tier?: string | null;
   retailer?: { status?: string | null } | null;
   store?: { status?: string | null; pauseReason?: string | null } | null;
   termsAcceptanceRequired?: boolean;
@@ -153,13 +168,13 @@ const NO_RESUME: GateAbilities['resume'] = { available: false, allowed: false, b
 /** The fine-grained state; account state beats store state. */
 export function gateState(me: GateMe | null | undefined): GateState {
   const account = me?.retailer?.status;
-  if (!account) return 'retailer_pending';
+  if (!account) return 'account_unknown';
   if (account === 'terminated') return 'account_terminated';
   if (account === 'closed') return 'account_closed';
-  if (account !== 'active') return 'retailer_pending'; // pending_approval / anything unknown
+  if (account !== 'active') return 'account_unknown'; // a guest, or a status this build does not know
   const store = me?.store?.status;
   if (!store) return 'no_store';
-  if (store === 'onboarding' || store === 'active') return 'ready';
+  if (store === 'onboarding' || store === 'active') return me?.tier === 'unverified' ? 'unverified' : 'ready';
   if (store === 'paused') return 'store_paused';
   if (store === 'suspended') return 'store_suspended';
   if (store === 'terminated') return 'store_terminated';
@@ -188,6 +203,18 @@ export function storeGate(me: GateMe | null | undefined, can: CanCheck = () => t
         counterBilling: storeActive,
         editCatalog: true,
         resume: NO_RESUME,
+      };
+      break;
+
+    case 'unverified':
+      // Catalogue and store profile only; orders, billing and money are verified-only server-side.
+      abilities = { ...NONE, editCatalog: true, resume: NO_RESUME };
+      banner = {
+        tone: 'warning',
+        title: 'Verify your store to start selling',
+        message:
+          'You can build your catalogue now. Orders, counter billing and payouts switch on once your business details are approved.',
+        cta: { label: 'Verify store', target: 'Verification' },
       };
       break;
 
@@ -264,14 +291,14 @@ export function storeGate(me: GateMe | null | undefined, can: CanCheck = () => t
       break;
     }
 
-    default: // retailer_pending, no_store
+    default: // account_unknown, no_store
       abilities = { ...NONE, resume: NO_RESUME };
   }
 
   const legalDue = legal.terms || legal.privacy;
   let mode: AppMode;
-  if (state === 'retailer_pending' || state === 'no_store') mode = 'pending';
-  else if (legalDue && (state === 'ready' || state === 'store_paused')) mode = 'legal';
+  if (state === 'account_unknown' || state === 'no_store') mode = 'setup';
+  else if (legalDue && (state === 'ready' || state === 'unverified' || state === 'store_paused')) mode = 'legal';
   else if (state === 'ready') mode = 'full';
   else mode = 'restricted';
 
@@ -282,11 +309,11 @@ function pausedBanner(blockedBy: ResumeBlock): GateBanner {
   if (blockedBy === 'kyc_overdue') {
     return {
       tone: 'warning',
-      title: 'Storefront paused for KYC',
+      title: 'Storefront paused for verification',
       message:
         'Your storefront was paused because KYC re-verification is overdue. It resumes on its own once your KYC is approved. ' +
         'Orders in progress and counter billing keep working.',
-      cta: { label: 'Resubmit KYC', target: 'Kyc' },
+      cta: { label: 'Resubmit verification', target: 'Verification' },
     };
   }
   const resume =

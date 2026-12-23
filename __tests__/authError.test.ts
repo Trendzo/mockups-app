@@ -16,10 +16,10 @@ it('keeps validation issues as an array so forms can highlight the fields', () =
   expect(result.details).toEqual(issues);
 });
 
-it('lifts the upload token out of the details', () => {
+it('lifts the signup token out of the details', () => {
   const result = normalizeAuthError(
-    failure(401, { code: 'invalid_credentials', details: { onboardingToken: 'tok' } }),
+    failure(401, { code: 'invalid_credentials', details: { signupToken: 'tok' } }),
   );
-  expect(result.onboardingToken).toBe('tok');
+  expect(result.signupToken).toBe('tok');
   expect(result.details).toEqual({});
 });

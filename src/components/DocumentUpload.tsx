@@ -7,7 +7,7 @@ import { Icon } from './Icon';
 import { PressableScale } from './PressableScale';
 import { StatusChip, StatusTone, toneForStatus } from './StatusChip';
 import { useToast } from './Toast';
-import { uploadDocument } from '../api/onboarding';
+import { uploadVerificationFile } from '../api/verification';
 import { inferMimeType } from '../utils/image';
 import { colors, radii, spacing } from '../theme/theme';
 
@@ -17,6 +17,8 @@ interface DocumentUploadProps {
   value?: string | null; // uploaded url
   status?: string; // doc status chip (missing / pending_review / verified / rejected)
   error?: string | null;
+  /** Read-only: the file is shown but cannot be replaced (already approved / with the reviewer). */
+  disabled?: boolean;
   onUploaded: (url: string) => void;
   onClear?: () => void;
 }
@@ -28,6 +30,7 @@ export function DocumentUpload({
   value,
   status,
   error,
+  disabled,
   onUploaded,
   onClear,
 }: DocumentUploadProps) {
@@ -50,7 +53,7 @@ export function DocumentUpload({
     if (!asset?.uri) return;
     setBusy(true);
     try {
-      const result = await uploadDocument({
+      const result = await uploadVerificationFile({
         uri: asset.uri,
         name: asset.fileName ?? `doc_${Date.now()}.jpg`,
         type: asset.type ?? inferMimeType(asset.uri),
@@ -77,7 +80,7 @@ export function DocumentUpload({
     // The whole row is tappable to open the picker - not just the thumbnail.
     <PressableScale
       onPress={pick}
-      disabled={busy}
+      disabled={busy || disabled}
       toScale={0.99}
       style={[styles.row, error ? styles.rowError : null]}
     >
@@ -99,9 +102,11 @@ export function DocumentUpload({
           </AppText>
           {chipLabel ? <StatusChip label={chipLabel} tone={chipTone} /> : null}
         </View>
-        <AppText variant="meta" color={colors.ink} style={styles.action}>
-          {value ? 'Replace file' : 'Upload file'}
-        </AppText>
+        {disabled ? null : (
+          <AppText variant="meta" color={colors.ink} style={styles.action}>
+            {value ? 'Replace file' : 'Upload file'}
+          </AppText>
+        )}
         {error ? (
           <AppText variant="meta" color={colors.danger}>
             {error}

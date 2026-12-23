@@ -19,9 +19,9 @@ import {
 } from '../../api/productCommit';
 import { getProductReadiness, updateListing } from '../../api/catalogManagement';
 import { useProductDraft } from '../../store/productDraft';
-import { GUEST_SUMMARY_KEY } from '../../api/guest';
-import { useIsGuest } from '../../store/guest';
-import { useGuestPrompt } from '../../store/guestPrompt';
+import { useAllowance } from '../../api/allowance';
+import { useIsGuest } from '../../store/auth';
+import { useAllowancePrompt } from '../../store/allowancePrompt';
 import { publishMissing } from '../../utils/publishMissing';
 import { colors, radii, spacing } from '../../theme/theme';
 import { BasicInfoFields, DetailsFields, GalleryField } from './ProductFields';
@@ -34,6 +34,7 @@ export function ReviewStep({ navigation }: ScreenProps<'ProductWizardReview'>) {
   const exitHome = useExitWizardToHome();
   const toast = useToast();
   const isGuest = useIsGuest();
+  const { tier } = useAllowance();
 
   const missing = publishMissing(d);
   // A draft is the primary action while the product is not ready to publish.
@@ -67,7 +68,7 @@ export function ReviewStep({ navigation }: ScreenProps<'ProductWizardReview'>) {
       const listing = await commitProductDraft({ publish: false });
       savedListingId = listing.id;
       qc.invalidateQueries({ queryKey: ['listings'] });
-      qc.invalidateQueries({ queryKey: GUEST_SUMMARY_KEY });
+      qc.invalidateQueries({ queryKey: ['retailer-me'] }); // the allowance meters live here
       qc.invalidateQueries({ queryKey: ['inventory'] });
       qc.invalidateQueries({ queryKey: ['listing', listing.id] });
 
@@ -76,12 +77,15 @@ export function ReviewStep({ navigation }: ScreenProps<'ProductWizardReview'>) {
       if (isGuest) {
         navigation.reset({ index: 0, routes: [{ name: 'Main' }] });
         d.startCreate();
-        if (publish) useGuestPrompt.getState().open('publish');
+        if (publish) useAllowancePrompt.getState().open('publish');
         else toast.show('Saved as a draft', 'success');
         return;
       }
 
-      if (publish) {
+      // Going live is verified-only: the product is saved as a draft and the sheet says what unlocks it.
+      if (publish && tier === 'unverified') {
+        useAllowancePrompt.getState().open('publish');
+      } else if (publish) {
         const readiness = await getProductReadiness(listing.id);
         if (!readiness.canPublish) {
           setBlockers(readiness.publishIssues.map((issue) => ({

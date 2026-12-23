@@ -127,8 +127,9 @@ export function useInventoryInfinite(params: Omit<InventoryQuery, 'page' | 'page
 }
 
 /** Store's saved low-stock threshold (rides on the inventory response; 5 when unset). */
-export function useLowStockThreshold() {
+export function useLowStockThreshold(enabled = true) {
   const q = useQuery({
+    enabled,
     queryKey: ['inventory', { page: 1, pageSize: 1 }],
     queryFn: () => getInventory({ page: 1, pageSize: 1 }),
     staleTime: 60_000,

@@ -22,6 +22,7 @@ import {
   ImageViewer,
   KeyboardStickyView,
   ListRow,
+  LocationField,
   Panel,
   PressableScale,
   PrimaryButton,
@@ -43,18 +44,19 @@ import { uploadToFolder } from '../api/storeSettings';
 import {
   useSaveStoreHours,
   useStoreBank,
-  useStoreDocuments,
   useStoreHours,
-  useSubmitStoreDocument,
   useUpdateStoreProfile,
 } from '../api/storeSettingsHooks';
 import { useStoreGate } from '../navigation/useStoreGate';
-import { RetailerProfile, Store } from '../types/onboarding';
+import { VerificationCard } from '../components/VerificationCard';
+import { usePickedLocation } from '../store/locationPick';
+import type { Retailer } from '../types/auth';
+import { Store } from '../types/onboarding';
+import type { PickedLocation } from '../utils/location';
 import {
   DayHours,
   DEFAULT_DAY_HOURS,
   MAX_STORE_PHOTOS,
-  StoreDocument,
   StoreHours,
   WEEK,
   Weekday,
@@ -80,7 +82,6 @@ const TABS: FilterOption<StoreProfileTab>[] = [
   { value: 'hours', label: 'Hours' },
   { value: 'address', label: 'Address' },
   { value: 'legal', label: 'Legal & bank' },
-  { value: 'documents', label: 'Documents' },
 ];
 
 const READ_ONLY_NOTE = 'Only the owner or a manager can change this.';
@@ -113,8 +114,6 @@ const badRange = (h: DayHours) => !h.closed && !(hmToMinutes(h.from) < hmToMinut
 const hoursLabel = (h: DayHours) =>
   h.closed ? 'Closed' : `${formatHm(h.from)} – ${formatHm(h.to)}`;
 
-const needsUpload = (doc: StoreDocument) => doc.status === 'missing' || doc.status === 'rejected';
-
 const isForbidden = (e: unknown) => (e as { status?: number } | null)?.status === 403;
 
 function pennyDrop(status: string): { label: string; tone: StatusTone } {
@@ -135,10 +134,6 @@ export function StoreProfileScreen({ navigation, route }: ScreenProps<'StoreProf
   const { can } = usePermissions();
   // store.edit_profile, and not on a read-only (terminated / closed) account.
   const canManage = can('store.edit_profile') && !gate.readOnly;
-  // Uploading a compliance document is a KYC action: the backend gates POST /store/documents
-  // on kyc.respond, not store.edit_profile. Owner/manager hold both; a role with edit but not
-  // kyc.respond would otherwise see an Upload button that 403s.
-  const canRespondKyc = can('kyc.respond') && !gate.readOnly;
   const store = me.data?.store ?? null;
   const retailer = me.data?.retailer;
   const refetchMe = me.refetch;
@@ -171,8 +166,6 @@ export function StoreProfileScreen({ navigation, route }: ScreenProps<'StoreProf
         return <AddressTab {...common} />;
       case 'legal':
         return <LegalTab {...common} retailer={retailer} />;
-      case 'documents':
-        return <DocumentsTab canUpload={canRespondKyc} navigation={navigation} />;
     }
   };
 
@@ -232,7 +225,7 @@ function BasicsTab({
   canManage,
   navigation,
   onRefresh,
-}: TabProps & { retailer?: RetailerProfile }) {
+}: TabProps & { retailer?: Retailer }) {
   const toast = useToast();
   const update = useUpdateStoreProfile();
   const savedPhone = toNational(store.contactPhone);
@@ -277,7 +270,7 @@ function BasicsTab({
     <TabScroll onRefresh={onRefresh}>
       <Panel title="Business">
         <DetailRow label="Legal name" value={store.legalName || retailer?.legalName || '—'} />
-        <DetailRow label="GSTIN" value={store.gstin || retailer?.gstin || '—'} />
+        <DetailRow label="GSTIN" value={store.gstin || '—'} />
         <FactRow label="GST scheme">
           <AppText variant="body" color={colors.ink}>
             {schemeLabel(store.gstScheme)}
@@ -701,15 +694,35 @@ function DayEditor({
 
 // ---- Address ----
 
-function AddressTab({ store, navigation, onRefresh }: TabProps) {
+function AddressTab({ store, canManage, navigation, onRefresh }: TabProps) {
   const toast = useToast();
+  const update = useUpdateStoreProfile();
   const { lat, lng } = store;
   const pinned = typeof lat === 'number' && typeof lng === 'number';
+  // Until verification is approved the pin is the store's own to move (PATCH location); after
+  // that the address is KYC-protected and changes through a change request.
+  const editable = !store.verifiedAt && canManage;
+  const [pin, setPin] = useState<PickedLocation | null>(null);
+  usePickedLocation(setPin);
 
   const openMap = () => {
     if (!pinned) return;
     Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${lat},${lng}`).catch(() =>
       toast.show("Couldn't open maps", 'error'),
+    );
+  };
+
+  const savePin = () => {
+    if (!pin || update.isPending) return;
+    update.mutate(
+      { location: pin },
+      {
+        onSuccess: () => {
+          setPin(null);
+          toast.show('Location saved', 'success');
+        },
+        onError: (e) => toast.show(errorMessage(e, "Couldn't save the location"), 'error'),
+      },
     );
   };
 
@@ -731,15 +744,33 @@ function AddressTab({ store, navigation, onRefresh }: TabProps) {
         <DetailRow label="State code" value={store.stateCode || '—'} />
       </Panel>
 
-      <AppText variant="meta" color={colors.meta}>
-        Your address is protected by KYC. Submit a change request to update it.
-      </AppText>
-      <ListRow
-        icon="location-outline"
-        label="Request address change"
-        hint="Attach proof — Trendzo reviews it before it goes live"
-        onPress={() => navigation.navigate('ChangeRequest')}
-      />
+      {editable ? (
+        <>
+          <LocationField
+            label="Move your pin"
+            hint="Pin your shop so shoppers nearby can find it."
+            value={pin}
+            onChange={setPin}
+            onPickOnMap={() => navigation.navigate('LocationPicker')}
+            disabled={update.isPending}
+          />
+          {pin ? (
+            <PrimaryButton label="Save location" tone="accent" loading={update.isPending} onPress={savePin} />
+          ) : null}
+        </>
+      ) : (
+        <>
+          <AppText variant="meta" color={colors.meta}>
+            Your address is protected by KYC. Submit a change request to update it.
+          </AppText>
+          <ListRow
+            icon="location-outline"
+            label="Request address change"
+            hint="Attach proof — Trendzo reviews it before it goes live"
+            onPress={() => navigation.navigate('ChangeRequest')}
+          />
+        </>
+      )}
     </TabScroll>
   );
 }
@@ -751,7 +782,7 @@ function LegalTab({
   retailer,
   navigation,
   onRefresh,
-}: TabProps & { retailer?: RetailerProfile }) {
+}: TabProps & { retailer?: Retailer }) {
   const bankQ = useStoreBank();
   const feesQ = useFees();
   const bank = bankQ.data;
@@ -764,10 +795,10 @@ function LegalTab({
 
   return (
     <TabScroll onRefresh={refresh}>
+      {store.verifiedAt ? null : <VerificationCard onOpen={() => navigation.navigate('Verification')} />}
       <Panel title="Legal">
         <DetailRow label="Legal name" value={store.legalName || retailer?.legalName || '—'} />
-        <DetailRow label="GSTIN" value={store.gstin || retailer?.gstin || '—'} />
-        {retailer?.pan ? <DetailRow label="PAN" value={retailer.pan} /> : null}
+        <DetailRow label="GSTIN" value={store.gstin || '—'} />
         <DetailRow label="State code" value={store.stateCode || '—'} />
       </Panel>
 
@@ -823,155 +854,26 @@ function LegalTab({
         </Panel>
       ) : null}
 
-      <AppText variant="meta" color={colors.meta}>
-        Legal and bank details are protected by KYC. Submit a change request to update them.
-      </AppText>
-      <ListRow
-        icon="card-outline"
-        label="Request bank change"
-        hint="Payouts move to the new account once it's approved"
-        onPress={() => navigation.navigate('ChangeRequest')}
-      />
-    </TabScroll>
-  );
-}
-
-// ---- Documents ----
-
-function DocumentsTab({ canUpload, navigation }: { canUpload: boolean; navigation: Nav }) {
-  const toast = useToast();
-  const docsQ = useStoreDocuments();
-  const submitDoc = useSubmitStoreDocument();
-  const [uploadingId, setUploadingId] = useState<string | null>(null);
-  const docs = docsQ.data ?? [];
-
-  const upload = async (doc: StoreDocument) => {
-    if (uploadingId) return;
-    const res = await launchImageLibrary(PICK_PHOTO);
-    if (res.errorCode) {
-      toast.show(res.errorMessage || "Couldn't open your photos", 'error');
-      return;
-    }
-    const uri = res.assets?.[0]?.uri;
-    if (!uri) return;
-    setUploadingId(doc.id);
-    try {
-      const url = await uploadToFolder(await prepareUpload(uri), 'kyc');
-      await submitDoc.mutateAsync({ id: doc.id, url });
-      toast.show(`${doc.label} sent for review`, 'success');
-    } catch (e) {
-      toast.show(errorMessage(e, 'Upload failed'), 'error');
-    } finally {
-      setUploadingId(null);
-    }
-  };
-
-  const view = (url: string) =>
-    Linking.openURL(url).catch(() => toast.show("Couldn't open the file", 'error'));
-
-  return (
-    <TabScroll onRefresh={docsQ.refetch}>
-      <AppText variant="body" color={colors.meta}>
-        Compliance documents Trendzo keeps on file for your store.
-      </AppText>
-
-      {docsQ.isLoading ? (
-        <ActivityIndicator color={colors.ink} style={styles.docsLoading} />
-      ) : docsQ.isError && !docsQ.data ? (
-        isForbidden(docsQ.error) ? (
-          <ReadOnlyNote message="Only the owner or a manager can see compliance documents." />
-        ) : (
-          <Banner
-            tone="danger"
-            title="Couldn't load documents"
-            message={errorMessage(docsQ.error, 'Check your connection and try again.')}
-            actionLabel="Retry"
-            onAction={() => docsQ.refetch()}
-          />
-        )
-      ) : docs.length === 0 ? (
-        <EmptyState
-          icon="document-text-outline"
-          title="No compliance documents required at this time."
-        />
-      ) : (
-        <View style={styles.docList}>
-          {docs.map((doc) => (
-            <DocumentRow
-              key={doc.id}
-              doc={doc}
-              canUpload={canUpload && needsUpload(doc)}
-              uploading={uploadingId === doc.id}
-              disabled={uploadingId != null}
-              onUpload={() => upload(doc)}
-              onView={view}
-            />
-          ))}
-        </View>
-      )}
-
-      {!canUpload && docs.some(needsUpload) ? <ReadOnlyNote /> : null}
-
       <ListRow
         icon="shield-checkmark-outline"
-        label="Verification (KYC)"
-        hint="Periodic checks of your business documents"
-        onPress={() => navigation.navigate('Kyc')}
+        label="Verification & documents"
+        hint="Your business details and the documents we keep on file"
+        onPress={() => navigation.navigate('Verification')}
       />
-    </TabScroll>
-  );
-}
-
-function DocumentRow({
-  doc,
-  canUpload,
-  uploading,
-  disabled,
-  onUpload,
-  onView,
-}: {
-  doc: StoreDocument;
-  canUpload: boolean;
-  uploading: boolean;
-  disabled: boolean;
-  onUpload: () => void;
-  onView: (url: string) => void;
-}) {
-  const rejected = doc.status === 'rejected';
-  const fileUrl = doc.fileUrl;
-  return (
-    <View style={styles.docRow}>
-      <View style={styles.docHead}>
-        <AppText variant="bodyMedium" color={colors.ink} style={styles.flex}>
-          {doc.label}
-        </AppText>
-        <StatusChip label={doc.status.replace(/_/g, ' ')} tone={toneForStatus(doc.status)} />
-      </View>
-      <AppText variant="meta" color={rejected ? colors.danger : colors.meta}>
-        {rejected
-          ? 'Rejected — upload a clear, current copy'
-          : doc.uploadedAt
-            ? `Uploaded ${formatDate(doc.uploadedAt)}`
-            : 'Not uploaded yet'}
-      </AppText>
-      {fileUrl || canUpload ? (
-        <View style={styles.docActions}>
-          {fileUrl ? (
-            <PillButton icon="eye-outline" label="View" onPress={() => onView(fileUrl)} />
-          ) : null}
-          {canUpload ? (
-            <PillButton
-              icon="cloud-upload-outline"
-              label={uploading ? 'Uploading…' : rejected ? 'Re-upload' : 'Upload'}
-              primary
-              busy={uploading}
-              disabled={disabled && !uploading}
-              onPress={onUpload}
-            />
-          ) : null}
-        </View>
+      {store.verifiedAt ? (
+        <>
+          <AppText variant="meta" color={colors.meta}>
+            Legal and bank details are protected by KYC. Submit a change request to update them.
+          </AppText>
+          <ListRow
+            icon="card-outline"
+            label="Request bank change"
+            hint="Payouts move to the new account once it's approved"
+            onPress={() => navigation.navigate('ChangeRequest')}
+          />
+        </>
       ) : null}
-    </View>
+    </TabScroll>
   );
 }
 
@@ -1028,42 +930,6 @@ function TextLink({ label, onPress }: { label: string; onPress: () => void }) {
   return (
     <PressableScale onPress={onPress} haptic={false}>
       <AppText variant="bodyMedium" color={colors.ink} style={styles.link}>
-        {label}
-      </AppText>
-    </PressableScale>
-  );
-}
-
-function PillButton({
-  icon,
-  label,
-  onPress,
-  primary,
-  busy,
-  disabled,
-}: {
-  icon: string;
-  label: string;
-  onPress: () => void;
-  primary?: boolean;
-  busy?: boolean;
-  disabled?: boolean;
-}) {
-  const fg = primary ? colors.accentInk : colors.ink;
-  return (
-    <PressableScale
-      onPress={onPress}
-      disabled={disabled}
-      toScale={0.95}
-      haptic={false}
-      style={[styles.pill, primary ? styles.pillPrimary : styles.pillPlain]}
-    >
-      {busy ? (
-        <ActivityIndicator size="small" color={fg} />
-      ) : (
-        <Icon name={icon} size={15} color={fg} />
-      )}
-      <AppText variant="meta" color={fg}>
         {label}
       </AppText>
     </PressableScale>
@@ -1154,25 +1020,4 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.xs,
   },
   bankLoading: { minHeight: 140 },
-  // Documents
-  docsLoading: { minHeight: 120 },
-  docList: { gap: spacing.sm },
-  docRow: {
-    backgroundColor: colors.surface,
-    borderRadius: radii.card,
-    padding: spacing.md,
-    gap: spacing.xs,
-  },
-  docHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  docActions: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.xs },
-  pill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.xs,
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.md,
-    borderRadius: radii.pill,
-  },
-  pillPlain: { borderWidth: 1, borderColor: colors.hairline },
-  pillPrimary: { backgroundColor: colors.accent },
 });

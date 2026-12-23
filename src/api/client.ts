@@ -1,8 +1,8 @@
 import axios, { AxiosInstance, AxiosRequestConfig } from 'axios';
 import { useSettings } from '../store/settings';
 import { useAuth } from '../store/auth';
-import { useGuest } from '../store/guest';
-import { promptReasonForCode, useGuestPrompt } from '../store/guestPrompt';
+import { renewSession } from './session';
+import { promptReasonForCode, useAllowancePrompt } from '../store/allowancePrompt';
 
 /**
  * Single axios instance. The base URL is injected per-request from the settings
@@ -16,22 +16,20 @@ export const http: AxiosInstance = axios.create({
 
 http.interceptors.request.use(config => {
   config.baseURL = useSettings.getState().baseUrl;
-  // A logged-in retailer always wins; otherwise this device's guest workspace (if any).
-  const token = useAuth.getState().token ?? useGuest.getState().token;
+  const token = useAuth.getState().token;
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
   return config;
 });
 
-// No refresh endpoint exists for REAL retailers, so the server is authoritative on expiry:
-// a 401 on an authed call ends the session with reason 'expired', which sends the user back
-// to Login (gated on the token) with a clear notice. Reading the token live inside the
-// handler makes this single-flight - the first 401 clears the token, so concurrent 401s
-// that follow see no token and no-op.
-//
-// A GUEST token is different: it is renewed silently from the device credential and the
-// failed request is replayed once, so a guest never sees a session-expired screen.
+// A 401 means the access token expired. Every app login holds a device credential, so the
+// token is renewed silently from it and the failed request is replayed once (renewal is
+// single-flight, see api/session.ts). Only a server-side revoke ends the session: that sends
+// the user back to Login with a notice, or the "your products moved" one when the device's
+// guest workspace was claimed. A session that cannot be renewed (no credential, or a replay
+// that still 401s) ends as 'expired'. Reading the token live inside the handler keeps this
+// single-flight: the first logout clears it, so concurrent 401s that follow no-op.
 http.interceptors.response.use(
   res => res,
   async error => {
@@ -44,29 +42,29 @@ http.interceptors.response.use(
       `[API error] ${where} â†’ ${status ?? 'no response'}`,
       error?.response?.data ?? error?.message ?? error,
     );
-    const hadToken = !!useAuth.getState().token;
-    if (status === 401 && hadToken) {
+    const auth = useAuth.getState();
+    if (status === 401 && auth.token) {
+      if (cfg && auth.session && !cfg._renewed) {
+        cfg._renewed = true;
+        const renewed = await renewSession();
+        if (renewed === 'ok') return http.request(cfg);
+        if (renewed === 'unreachable') return Promise.reject(error);
+        // Revoked server-side. A claimed guest sees the "products moved" notice; a guest whose
+        // workspace is simply gone just lands on Login.
+        const wasGuest = auth.retailer?.status === 'guest';
+        useAuth.getState().logout(renewed === 'claimed' ? 'guest_claimed' : wasGuest ? 'user' : 'expired');
+        return Promise.reject(error);
+      }
       useAuth.getState().logout('expired');
       return Promise.reject(error);
     }
 
-    const guest = useGuest.getState();
-    if (!hadToken && guest.guestId) {
-      if (status === 401 && cfg && !cfg._guestRetried) {
-        cfg._guestRetried = true;
-        const renewed = await guest.refresh();
-        if (renewed === 'ok') return http.request(cfg);
-        if (renewed === 'claimed' || renewed === 'gone') {
-          // Approved (drafts now live in the real catalogue) or deleted server-side.
-          guest.clear();
-          useAuth.getState().logout(renewed === 'claimed' ? 'guest_claimed' : 'user');
-        }
-      } else if ((status === 403 || status === 429) && cfg?.method?.toLowerCase() !== 'get') {
-        // The server refused something the guest DID (cap, AI budget, needs an account): say why.
-        // Reads are skipped on purpose: a passive/polled GET must never pop the sheet.
-        const reason = promptReasonForCode(error?.response?.data?.error?.code);
-        if (reason) useGuestPrompt.getState().open(reason);
-      }
+    if ((status === 403 || status === 429) && cfg?.method?.toLowerCase() !== 'get') {
+      // The server refused something this tier cannot do (cap, AI budget, needs an account or
+      // verified store): say why. Reads are skipped on purpose: a passive/polled GET must
+      // never pop the sheet.
+      const reason = promptReasonForCode(error?.response?.data?.error?.code);
+      if (reason) useAllowancePrompt.getState().open(reason);
     }
     return Promise.reject(error);
   },

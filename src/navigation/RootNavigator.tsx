@@ -4,11 +4,9 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { RootStackParamList } from './types';
 import { AppText, PrimaryButton } from '../components';
 import { LoginScreen } from '../screens/LoginScreen';
-import { ApplicationFormScreen } from '../screens/ApplicationFormScreen';
-import { ApplicationStatusScreen } from '../screens/ApplicationStatusScreen';
-import { ResubmitScreen } from '../screens/ResubmitScreen';
 import { LocationPickerScreen } from '../screens/LocationPickerScreen';
-import { PendingApprovalScreen } from '../screens/PendingApprovalScreen';
+import { SignupScreen } from '../screens/SignupScreen';
+import { VerificationScreen } from '../screens/VerificationScreen';
 import { LegalDocViewerScreen, TermsScreen } from '../screens/TermsScreen';
 import { MainTabs } from './MainTabs';
 import { SelectPhotosScreen } from '../screens/SelectPhotosScreen';
@@ -28,7 +26,6 @@ import { VariantsStep } from '../screens/ProductWizard/VariantsStep';
 import { DetailsStep } from '../screens/ProductWizard/DetailsStep';
 import { ReviewStep } from '../screens/ProductWizard/ReviewStep';
 import { ProductChatScreen } from '../screens/ProductChatScreen';
-import { KycScreen } from '../screens/KycScreen';
 import { OrderDetailScreen } from '../screens/OrderDetailScreen';
 import { NotificationsScreen } from '../screens/NotificationsScreen';
 import { NotificationSettingsScreen } from '../screens/NotificationSettingsScreen';
@@ -59,11 +56,10 @@ import { InventoryImportScreen } from '../screens/InventoryImportScreen';
 import { DeadStockScreen } from '../screens/DeadStockScreen';
 import { ChangeRequestScreen } from '../screens/ChangeRequestScreen';
 import { GuestHomeScreen } from '../screens/GuestHomeScreen';
-import { useAuth } from '../store/auth';
-import { useGuest } from '../store/guest';
+import { useAuth, useIsGuest } from '../store/auth';
+import { signOut } from '../api/session';
 import { useGuestClaim } from './useGuestClaim';
 import { useSettings } from '../store/settings';
-import { useOnboarding } from '../store/onboarding';
 import { useGenerationRecovery } from '../store/generationRecovery';
 import { useRetailerMe } from '../api/onboardingHooks';
 import { storeGate } from './storeGate';
@@ -135,10 +131,12 @@ function Splash() {
 }
 
 function ProfileError({
+  title = "Couldn't load your account",
   message,
   onRetry,
   onLogout,
 }: {
+  title?: string;
   message?: string;
   onRetry: () => void;
   onLogout: () => void;
@@ -146,7 +144,7 @@ function ProfileError({
   return (
     <View style={styles.errorWrap}>
       <AppText variant="cardTitle" color={colors.ink} style={styles.errorTitle}>
-        Couldn't load your account
+        {title}
       </AppText>
       <AppText variant="body" color={colors.meta} style={styles.errorMsg}>
         {message ?? 'Please check your connection and try again.'}
@@ -161,19 +159,16 @@ export function RootNavigator() {
   const token = useAuth((s) => s.token);
   const authHydrated = useAuth((s) => s.hydrated);
   const settingsHydrated = useSettings((s) => s.hydrated);
-  const onbHydrated = useOnboarding((s) => s.hydrated);
+  const isGuest = useIsGuest();
   const generationHydrated = useGenerationRecovery((s) => s.hydrated);
-  const guestHydrated = useGuest((s) => s.hydrated);
-  const guestId = useGuest((s) => s.guestId);
   const activeGeneration = useGenerationRecovery((s) => s.active);
-  const hydrated =
-    authHydrated && settingsHydrated && onbHydrated && generationHydrated && guestHydrated;
+  const hydrated = authHydrated && settingsHydrated && generationHydrated;
 
   // Fetch /retailer/me only once logged in; drives the app gate.
   const me = useRetailerMe(!!token && hydrated);
 
   // A guest workspace left on this device moves into the account once one signs in.
-  useGuestClaim(!!token && hydrated && !!me.data?.store);
+  useGuestClaim(!!token && hydrated && !isGuest && !!me.data?.store);
 
   // Show the loader (never a blank/black null render) while stores rehydrate.
   if (!hydrated) return <Splash />;
@@ -185,27 +180,26 @@ export function RootNavigator() {
     gestureEnabled: true,
   };
 
-  // Logged out → auth + application flow, plus the guest workspace when this device has one.
-  // Keyed on the guest so starting / ending a guest remounts the stack on the right screen
-  // (guest home vs Login) instead of leaving a stale route behind.
-  if (!token) {
+  // Logged out, or a GUEST workspace → the auth stack, with the guest home when this device has
+  // a guest. Keyed on the guest so starting / ending one remounts the stack on the right screen
+  // (guest home vs Login) instead of leaving a stale route behind. A guest's session is real
+  // (see store/auth), but it has no store to gate on: the server's tier policy is its limit.
+  if (!token || isGuest) {
     return (
       <Stack.Navigator
-        key={guestId ? 'guest' : 'anon'}
+        key={isGuest ? 'guest' : 'anon'}
         screenOptions={options}
-        initialRouteName={guestId ? 'Main' : 'Login'}
+        initialRouteName={isGuest ? 'Main' : 'Login'}
       >
-        {guestId ? <Stack.Screen name="Main" component={GuestHomeScreen} /> : null}
+        {isGuest ? <Stack.Screen name="Main" component={GuestHomeScreen} /> : null}
         <Stack.Screen name="Login" component={LoginScreen} />
-        <Stack.Screen name="ApplicationForm" component={ApplicationFormScreen} />
-        <Stack.Screen name="ApplicationStatus" component={ApplicationStatusScreen} />
-        <Stack.Screen name="Resubmit" component={ResubmitScreen} />
+        <Stack.Screen name="Signup" component={SignupScreen} />
         <Stack.Screen
           name="LocationPicker"
           component={LocationPickerScreen}
           options={{ animation: 'slide_from_bottom' }}
         />
-        {guestId ? (
+        {isGuest ? (
           productScreens()
         ) : (
           <Stack.Screen name="LegalDoc" component={LegalDocViewerScreen} />
@@ -226,14 +220,14 @@ export function RootNavigator() {
       <ProfileError
         message={(me.error as any)?.message}
         onRetry={() => me.refetch()}
-        onLogout={() => useAuth.getState().logout()}
+        onLogout={() => signOut()}
       />
     );
   }
 
-  // What the app may do (see ./storeGate for the per-state table): pending approval,
-  // legal gate, the full app, or the full app behind a "restricted" banner (store
-  // paused / suspended / terminated, account closed / terminated).
+  // What the app may do (see ./storeGate for the per-state table): setup, legal gate, the
+  // full app, or the full app behind a "restricted" banner (store not verified yet, paused /
+  // suspended / terminated, account closed / terminated).
   const gate = storeGate(me.data);
 
   // Legal gate — a store must accept the Retailer Terms AND the Privacy Policy before it
@@ -252,13 +246,13 @@ export function RootNavigator() {
   // so it can resume, appeal, reopen, finish orders and bill; the banner and the
   // screens' own checks (see gate.abilities) say what is off.
   if (gate.mode === 'full' || gate.mode === 'restricted') {
+    // An interrupted mockup run is resumed wherever the catalogue is open (not on a paused /
+    // suspended / read-only store).
+    const resume = gate.abilities.editCatalog ? activeGeneration : null;
     return (
-      <Stack.Navigator
-        screenOptions={options}
-        initialRouteName={gate.mode === 'full' && activeGeneration ? 'Generating' : 'Main'}
-      >
+      <Stack.Navigator screenOptions={options} initialRouteName={resume ? 'Generating' : 'Main'}>
         <Stack.Screen name="Main" component={MainTabs} />
-        {productScreens(gate.mode === 'full' ? activeGeneration?.input : undefined)}
+        {productScreens(resume?.input)}
         <Stack.Screen name="BulkJobs" component={BulkJobsScreen} />
         <Stack.Screen name="Earnings" component={EarningsScreen} />
         <Stack.Screen
@@ -274,7 +268,7 @@ export function RootNavigator() {
         />
         <Stack.Screen name="ProductDetail" component={ProductDetailScreen} />
         <Stack.Screen name="VariantForm" component={VariantFormScreen} />
-        <Stack.Screen name="Kyc" component={KycScreen} />
+        <Stack.Screen name="Verification" component={VerificationScreen} />
         <Stack.Screen name="ChangeRequest" component={ChangeRequestScreen} />
 
         {/* Store management */}
@@ -314,11 +308,13 @@ export function RootNavigator() {
     );
   }
 
-  // Not approved yet (pending approval, or no store provisioned).
+  // No usable account or store yet (signup creates both, so this is an unusual state).
   return (
-    <Stack.Navigator screenOptions={options}>
-      <Stack.Screen name="PendingApproval" component={PendingApprovalScreen} />
-      <Stack.Screen name="Kyc" component={KycScreen} />
-    </Stack.Navigator>
+    <ProfileError
+      title="Your store isn't ready yet"
+      message="We couldn't find a store for this account. Try again, or log out and sign in once more."
+      onRetry={() => me.refetch()}
+      onLogout={() => signOut()}
+    />
   );
 }

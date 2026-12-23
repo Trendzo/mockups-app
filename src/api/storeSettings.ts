@@ -10,7 +10,6 @@ import {
   PickupSlot,
   PickupSlotInput,
   StoreBank,
-  StoreDocument,
   StoreHours,
   StoreProfilePatch,
 } from '../types/store';
@@ -47,17 +46,6 @@ export const putStoreHours = (hours: StoreHours) =>
   req<unknown>(() => http.put('/retailer/store/hours', hours));
 
 export const getStoreBank = () => req<StoreBank | null>(() => http.get('/retailer/store/bank'));
-
-export const getStoreDocuments = async () => {
-  const data = await req<unknown>(() => http.get('/retailer/store/documents'));
-  return (Array.isArray(data) ? data : []) as StoreDocument[];
-};
-
-/** Attach an uploaded file to a document row (path is the row id, not a kind). */
-export const submitStoreDocument = (documentId: string, url: string) =>
-  req<unknown>(() =>
-    http.post(`/retailer/store/documents/${encodeURIComponent(documentId)}/upload`, { url }),
-  );
 
 /** Pause the storefront (status → paused). Distinct from the quick online/offline toggle. */
 export const pauseStore = ({ reason, visibility }: PauseInput) =>

@@ -1,5 +1,6 @@
 /** Store settings & operations (same endpoints as the web portal's Store pages). */
 import type { GstScheme, PauseVisibility } from './onboarding';
+import type { PickedLocation } from '../utils/location';
 
 export type Weekday =
   | 'monday'
@@ -49,6 +50,8 @@ export interface StoreProfilePatch {
   managerName?: string | null;
   galleryImageUrls?: string[];
   gstScheme?: GstScheme;
+  /** Pin the store on the map. Only accepted while the store is unverified. */
+  location?: PickedLocation;
 }
 
 /** Up to 5 storefront photos shown to customers. */
@@ -62,15 +65,6 @@ export interface StoreBank {
   bankName?: string | null;
   pennyDropStatus?: string | null;
   pennyDropAt?: string | null;
-}
-
-/** GET /retailer/store/documents */
-export interface StoreDocument {
-  id: string;
-  label: string;
-  status: 'missing' | 'pending_review' | 'verified' | 'rejected' | string;
-  uploadedAt?: string | null;
-  fileUrl?: string | null;
 }
 
 export interface PauseInput {

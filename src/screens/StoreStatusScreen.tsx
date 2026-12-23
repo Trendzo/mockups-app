@@ -178,7 +178,7 @@ export function StoreStatusScreen({ navigation }: ScreenProps<'StoreStatus'>) {
               gate={gate}
               canPause={can('store.pause') && writable}
               readOnly={gate.readOnly}
-              onOpenKyc={() => navigation.navigate('Kyc')}
+              onOpenKyc={() => navigation.navigate('Verification')}
             />
             <GstPanel store={store} canManage={canEditStore} readOnly={gate.readOnly} />
             <BillingPanel
@@ -227,7 +227,7 @@ function StatusPanel({
   store: Store;
   gate: StoreGate;
   canManage: boolean;
-  onOpen: (target: 'StoreStatus' | 'AccountStatus' | 'Kyc') => void;
+  onOpen: (target: 'StoreStatus' | 'AccountStatus' | 'Verification') => void;
 }) {
   const toast = useToast();
   const setAccept = useSetOrderAcceptance();
@@ -363,7 +363,7 @@ function PausePanel({
               This pause lifts on its own once your KYC is approved. Resubmit your documents to
               get the storefront back sooner.
             </AppText>
-            <PrimaryButton label="Resubmit KYC" tone="accent" onPress={onOpenKyc} />
+            <PrimaryButton label="Resubmit verification" tone="accent" onPress={onOpenKyc} />
           </>
         ) : (
           <ReadOnlyNote text={OWNER_ONLY_RESUME_NOTE} />

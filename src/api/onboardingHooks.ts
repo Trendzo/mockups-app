@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { getKyc, getRetailerMe, listChangeRequests } from './onboarding';
+import { getRetailerMe, listChangeRequests } from './onboarding';
 import { setAutoAcceptOrders, setOrderAcceptance } from './storeOps';
 import { RetailerMe } from '../types/onboarding';
 
@@ -26,18 +26,6 @@ export function useRetailerMe(enabled = true) {
     staleTime: 10_000,
     // Poll so admin-side changes (status, store/profile edits) appear live.
     refetchInterval: 20_000,
-  });
-}
-
-/** GET /retailer/kyc - banner + checklist. null when no cycle is due. */
-export function useKyc(enabled = true) {
-  return useQuery({
-    queryKey: ['kyc'],
-    queryFn: getKyc,
-    enabled,
-    retry: 0,
-    staleTime: 10_000,
-    refetchInterval: 30_000,
   });
 }
 

@@ -97,7 +97,7 @@ describe('targetForPush (payload -> route through routeForDeepLink)', () => {
       params: { id: 'po_3' },
     });
     expect(targetForPush({ deepLink: '/retailer/orders' })).toEqual({ name: 'Main', params: { screen: 'Orders' } });
-    expect(targetForPush({ deepLink: '/retailer/store/kyc' })).toEqual({ name: 'Kyc' });
+    expect(targetForPush({ deepLink: '/retailer/store/kyc' })).toEqual({ name: 'Verification' });
   });
 
   it('lands unknown or missing links on the inbox so the tap is never wasted', () => {
