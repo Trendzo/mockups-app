@@ -1,6 +1,4 @@
 export { AppImage } from './AppImage';
-export { ApplicationWizard } from './ApplicationWizard';
-export type { WizardStepCopy, DocFieldState } from './ApplicationWizard';
 export { AppText } from './AppText';
 export { BackButton } from './BackButton';
 export { Banner } from './Banner';
@@ -32,6 +30,8 @@ export { VariantImages, VARIANT_MAX_PHOTOS } from './VariantImages';
 export { SortableMockupGrid } from './SortableMockupGrid';
 export type { SortableMockupItem } from './SortableMockupGrid';
 export { PressableScale } from './PressableScale';
+export { PhoneOtpForm } from './PhoneOtpForm';
+export { LocationField } from './LocationField';
 export { OtpInput } from './OtpInput';
 export { PrimaryButton } from './PrimaryButton';
 export { Screen } from './Screen';

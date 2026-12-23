@@ -38,7 +38,7 @@ export function MainBottomNav({
   const insets = useSafeAreaInsets();
   const gate = useStoreGate();
   const restricted = gate.mode === 'restricted';
-  const ordersQ = useActiveOrders();
+  const ordersQ = useActiveOrders(gate.abilities.viewOrders); // orders are verified-only server-side
   const newOrders = (ordersQ.data ?? []).filter((o) => o.status === 'routing').length;
   // Mounted for as long as the main tabs are, so alerts fire on any screen.
   useNewOrderAlerts(ordersQ.data);

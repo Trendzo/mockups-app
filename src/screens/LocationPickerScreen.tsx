@@ -2,38 +2,11 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Keyboard,
-  PermissionsAndroid,
-  Platform,
   StyleSheet,
   TextInput,
   View,
 } from 'react-native';
 import { WebView, WebViewMessageEvent } from 'react-native-webview';
-import Geolocation from '@react-native-community/geolocation';
-
-// Prefer the Play-Services fused provider ('auto' falls back to LocationManager
-// only when Play Services is absent). Without this the library uses the legacy
-// Android LocationManager, which — with enableHighAccuracy — waits on a raw GPS
-// fix and times out indoors/on emulators, so the button just errors after 15s.
-// skipPermissionRequests: we request the Android runtime permission ourselves.
-Geolocation.setRNConfiguration({
-  skipPermissionRequests: true,
-  authorizationLevel: 'whenInUse',
-  locationProvider: 'auto',
-});
-
-/** One getCurrentPosition call wrapped in a promise. maximumAge accepts a recent
- *  cached fix so a warm provider returns near-instantly instead of waiting for a
- *  fresh satellite/network lock. */
-function getPosition(enableHighAccuracy: boolean, timeout: number) {
-  return new Promise<{ latitude: number; longitude: number }>((resolve, reject) => {
-    Geolocation.getCurrentPosition(
-      (pos) => resolve({ latitude: pos.coords.latitude, longitude: pos.coords.longitude }),
-      (err) => reject(err),
-      { enableHighAccuracy, timeout, maximumAge: 60000 },
-    );
-  });
-}
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   AppText,
@@ -46,8 +19,9 @@ import {
 } from '../components';
 import { ScreenProps } from '../navigation/types';
 import { GeoPlace, reverseGeocode, searchPlaces } from '../api/geocode';
-import { useApplicationDraft } from '../store/applicationDraft';
-import { gstStateCode } from '../utils/gstStates';
+import { useLocationPick } from '../store/locationPick';
+import { placeToLocation } from '../utils/location';
+import { LocationPermissionError, useCurrentLocation } from '../utils/useCurrentLocation';
 import { colors, radii, spacing, type as typeScale } from '../theme/theme';
 
 // Leaflet + OpenStreetMap map. A fixed centre pin means "the map centre is the
@@ -90,7 +64,6 @@ export function LocationPickerScreen({ navigation }: ScreenProps<'LocationPicker
   const insets = useSafeAreaInsets();
   const toast = useToast();
   const webRef = useRef<WebView>(null);
-  const setField = useApplicationDraft((s) => s.setField);
 
   const [selected, setSelected] = useState<GeoPlace | null>(null);
   const [pending, setPending] = useState<{ lat: number; lng: number } | null>(null);
@@ -98,7 +71,7 @@ export function LocationPickerScreen({ navigation }: ScreenProps<'LocationPicker
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<GeoPlace[]>([]);
   const [searching, setSearching] = useState(false);
-  const [locating, setLocating] = useState(false);
+  const { locating, locate } = useCurrentLocation();
 
   const centerOn = (lat: number, lng: number, zoom = 17) =>
     webRef.current?.injectJavaScript(`window.__setView(${lat}, ${lng}, ${zoom}); true;`);
@@ -144,41 +117,17 @@ export function LocationPickerScreen({ navigation }: ScreenProps<'LocationPicker
     }
   };
 
-  const useCurrentLocation = async () => {
-    setLocating(true);
+  const goToCurrentLocation = async () => {
     try {
-      if (Platform.OS === 'android') {
-        const granted = await PermissionsAndroid.request(
-          PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
-          {
-            title: 'Location permission',
-            message: 'Allow Trendzo to detect your store location.',
-            buttonPositive: 'Allow',
-            buttonNegative: 'Cancel',
-          },
-        );
-        if (granted !== PermissionsAndroid.RESULTS.GRANTED) {
-          toast.show('Allow location access to detect your position', 'error');
-          setLocating(false);
-          return;
-        }
-      } else {
-        Geolocation.requestAuthorization();
-      }
-      // Coarse/network FIRST — it returns in ~1-2s (or instantly from cache) and
-      // is precise enough to drop the pin near the store, which the user drags to
-      // fine-tune anyway. Only fall back to a slow GPS lock if coarse fails.
-      let coords: { latitude: number; longitude: number };
-      try {
-        coords = await getPosition(false, 8000);
-      } catch {
-        coords = await getPosition(true, 10000);
-      }
-      centerOn(coords.latitude, coords.longitude, 17);
-      setLocating(false);
-    } catch {
-      toast.show('Could not get your location. Search for your area instead.', 'error');
-      setLocating(false);
+      const at = await locate();
+      centerOn(at.lat, at.lng, 17);
+    } catch (e) {
+      toast.show(
+        e instanceof LocationPermissionError
+          ? e.message
+          : 'Could not get your location. Search for your area instead.',
+        'error',
+      );
     }
   };
 
@@ -192,13 +141,9 @@ export function LocationPickerScreen({ navigation }: ScreenProps<'LocationPicker
 
   const confirm = () => {
     if (!selected) return;
-    if (selected.addressLine) setField('addressLine', selected.addressLine);
-    if (selected.pincode) setField('pincode', selected.pincode);
-    // GST state code from the geocoded state — backfills submissions whose
-    // GSTIN can't provide it.
-    const code = gstStateCode(selected.state);
-    if (code) setField('stateCode', code);
-    toast.show('Store location added', 'success');
+    // The pin is the map centre, which can differ slightly from the geocoder's nearest address.
+    useLocationPick.getState().publish(placeToLocation(selected, pending ?? undefined));
+    toast.show('Location added', 'success');
     navigation.goBack();
   };
 
@@ -267,7 +212,7 @@ export function LocationPickerScreen({ navigation }: ScreenProps<'LocationPicker
 
         {/* Use my current location */}
         <PressableScale
-          onPress={useCurrentLocation}
+          onPress={goToCurrentLocation}
           style={[styles.locateFab, { bottom: bottomCardHeight(insets.bottom) + spacing.md }]}
         >
           {locating ? (

@@ -394,9 +394,9 @@ export function routeForDeepLink(link?: string | null): RouteTarget | null {
     case 'invoices':
       return { name: 'Earnings' };
     case 'kyc':
-      return { name: 'Kyc' };
+      return { name: 'Verification' };
     case 'store':
-      if (b === 'kyc') return { name: 'Kyc' };
+      if (b === 'kyc') return { name: 'Verification' };
       if (b === 'status') return { name: 'StoreStatus' };
       if (b === 'hours') return { name: 'StoreProfile', params: { tab: 'hours' } };
       return { name: 'StoreProfile' };

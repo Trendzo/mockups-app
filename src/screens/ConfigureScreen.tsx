@@ -12,7 +12,7 @@ import {
   Screen,
   SegmentedControl,
 } from '../components';
-import { GuestAiHint } from '../components/GuestAiHint';
+import { AiAllowanceHint } from '../components/AiAllowanceHint';
 import { ScreenProps } from '../navigation/types';
 import { Mode, prettyView, viewsForMode } from '../types/enums';
 import { colors, radii, spacing } from '../theme/theme';
@@ -220,7 +220,7 @@ export function ConfigureScreen({ navigation }: ScreenProps<'Configure'>) {
       </ScrollView>
 
       <View style={styles.footer}>
-        <GuestAiHint />
+        <AiAllowanceHint />
         <PrimaryButton
           label="Generate"
           tone="accent"

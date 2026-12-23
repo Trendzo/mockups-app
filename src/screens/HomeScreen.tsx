@@ -21,7 +21,6 @@ import type { StoreGate } from '../navigation/storeGate';
 import { useStoreGate } from '../navigation/useStoreGate';
 import {
   PENDING_PAUSE,
-  useKyc,
   useRetailerMe,
   useSetOrderAcceptance,
 } from '../api/onboardingHooks';
@@ -32,6 +31,9 @@ import { useDaySummary } from '../api/posHooks';
 import { errorMessage } from '../api/request';
 import { OrderRow, OrderTab } from '../types/orders';
 import { orderStats, sortForTab } from '../utils/orders';
+import { renewalAlert } from '../utils/verification';
+import { DraftWorkspace } from '../components/DraftWorkspace';
+import { VerificationCard } from '../components/VerificationCard';
 import { usePermissions } from '../utils/usePermission';
 import { formatPaise } from '../utils/money';
 import { WEEKDAYS, formatDayDate, fromYmd, plural, todayYmd } from '../utils/format';
@@ -57,13 +59,38 @@ function greeting(): string {
 
 /**
  * Home tab. A closed account has nothing to run (orders and listings are off-limits
- * server-side), so it gets a focused status + reopen page instead of a dashboard full of
- * failing queries; every other state, restricted or not, is the dashboard.
+ * server-side), and neither does a store that is not verified yet (orders, billing and money
+ * are verified-only), so each gets a focused page instead of a dashboard full of failing
+ * queries; every other state, restricted or not, is the dashboard.
  */
 export function HomeScreen(props: ScreenProps<'Home'>) {
   const gate = useStoreGate();
   if (gate.state === 'account_closed') return <ClosedHome gate={gate} {...props} />;
+  if (gate.state === 'unverified') return <UnverifiedHome {...props} />;
   return <StoreHome gate={gate} {...props} />;
+}
+
+/**
+ * Home for a signed-up store whose verification is not approved yet: build the catalogue
+ * (within the unverified allowance) and finish verification to switch on orders and payouts.
+ */
+function UnverifiedHome({ navigation }: ScreenProps<'Home'>) {
+  const meQ = useRetailerMe();
+  const name = meQ.data?.store?.name || meQ.data?.store?.legalName || 'Your store';
+  return (
+    <DraftWorkspace
+      navigation={navigation}
+      title={name}
+      allowanceHint={(atCap) =>
+        atCap
+          ? 'You have reached the limit for now. Verify your store to add more.'
+          : 'Drafts are saved. Verify your store to publish and add more.'
+      }
+      emptyMessage="Photograph a garment, enter the details yourself, or chat with the assistant. Products go live once your store is verified."
+      addHint="Saved as drafts. They go live once your store is verified."
+      footer={<VerificationCard onOpen={() => navigation.navigate('Verification')} />}
+    />
+  );
 }
 
 /**
@@ -80,11 +107,10 @@ function StoreHome({ navigation, gate }: ScreenProps<'Home'> & { gate: StoreGate
   const canBill = gate.mode !== 'restricted' || gate.abilities.counterBilling;
   const insets = useSafeAreaInsets();
   const addProduct = useAddProductActions();
-  const kyc = useKyc();
   const meQ = useRetailerMe();
   const store = meQ.data?.store ?? null;
   const posEnabled = store?.posBillingEnabled === true;
-  const storeName = store?.legalName || meQ.data?.retailer.legalName || 'Your store';
+  const storeName = store?.legalName || store?.name || 'Your store';
 
   const activeQ = useActiveOrders();
   const recentQ = useRecentOrders();
@@ -195,11 +221,8 @@ function StoreHome({ navigation, gate }: ScreenProps<'Home'> & { gate: StoreGate
     });
   };
 
-  const kycNeedsAction =
-    kyc.data != null &&
-    (kyc.data.status === 'pending' ||
-      kyc.data.status === 'overdue' ||
-      kyc.data.status === 'rejected');
+  // Periodic re-verification of a verified store (an unverified store has its own home).
+  const renewal = renewalAlert(meQ.data?.verification);
 
   const goOrders = (tab: OrderTab) => navigation.navigate('Orders', { tab });
 
@@ -261,25 +284,12 @@ function StoreHome({ navigation, gate }: ScreenProps<'Home'> & { gate: StoreGate
     tone: 'warning' | 'danger';
     onPress: () => void;
   }[] = [];
-  if (kycNeedsAction) {
-    const st = kyc.data!.status;
+  if (renewal) {
     alerts.push({
-      key: 'kyc',
+      key: 'verification',
       icon: 'shield-checkmark-outline',
-      text:
-        st === 'rejected'
-          ? 'Some KYC documents were rejected'
-          : st === 'overdue'
-            ? 'KYC overdue'
-            : 'KYC verification due',
-      hint:
-        st === 'rejected'
-          ? 'Re-upload them and submit again'
-          : st === 'overdue'
-            ? 'Submit before the grace period ends'
-            : 'Upload your documents to stay verified',
-      tone: st === 'pending' ? 'warning' : 'danger',
-      onPress: () => navigation.navigate('Kyc'),
+      ...renewal,
+      onPress: () => navigation.navigate('Verification'),
     });
   }
   if (stats.returnsCount > 0) {
@@ -607,7 +617,7 @@ function StoreHome({ navigation, gate }: ScreenProps<'Home'> & { gate: StoreGate
  */
 function ClosedHome({ navigation, gate }: ScreenProps<'Home'> & { gate: StoreGate }) {
   const meQ = useRetailerMe();
-  const name = meQ.data?.store?.legalName || meQ.data?.retailer.legalName || 'Your account';
+  const name = meQ.data?.store?.legalName || meQ.data?.store?.name || 'Your account';
   const [refreshing, setRefreshing] = useState(false);
   const onRefresh = async () => {
     setRefreshing(true);

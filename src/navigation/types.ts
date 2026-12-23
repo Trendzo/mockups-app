@@ -6,7 +6,7 @@ import { OrderTab } from '../types/orders';
 import { UploadFile } from '../utils/image';
 
 /** Tabs on the Store profile screen. */
-export type StoreProfileTab = 'basics' | 'photos' | 'hours' | 'address' | 'legal' | 'documents';
+export type StoreProfileTab = 'basics' | 'photos' | 'hours' | 'address' | 'legal';
 
 /** A captured/picked local image passing through the flow. */
 export interface LocalPhoto {
@@ -16,23 +16,25 @@ export interface LocalPhoto {
 }
 
 export type RootStackParamList = {
-  // Auth + onboarding (application-first)
+  // Auth. Signup is phone OTP + store name; verification (KYC) comes later, in the app.
   // Optional deep-link params: preselect login method + prefill the identifier so a
   // signup that hit an existing account drops the user straight into the right flow.
-  Login: { method?: 'phone' | 'email'; prefillEmail?: string; prefillPhone?: string } | undefined;
-  ApplicationForm: { verifiedPhone?: string } | undefined;
-  ApplicationStatus: { applicationId: string; email: string };
-  Resubmit: { applicationId: string; email: string };
-  // OpenStreetMap store-location picker (writes address + pincode into the draft).
+  Login: { method?: 'phone' | 'email'; prefillPhone?: string; prefillEmail?: string } | undefined;
+  /**
+   * Step 1 = verify the phone; step 2 (store name, optional pin) once the number is unknown.
+   * An unknown-phone login arrives with the `signupToken` already, and lands on step 2.
+   */
+  Signup: { signupToken?: string; phone?: string } | undefined;
+  // OpenStreetMap store-location picker; the result comes back via store/locationPick.
   LocationPicker: undefined;
 
   // Post-login gate
-  PendingApproval: undefined;
   Terms: undefined;
   Privacy: undefined;
 
   // Retailer self-service
-  Kyc: undefined;
+  /** Store verification (KYC): fill in, submit, fix what the reviewer flagged, renew. */
+  Verification: undefined;
   ChangeRequest: undefined;
   /** Read-only backend-fetched legal doc (Profile → Terms / Privacy). */
   LegalDoc: { kind: 'terms' | 'privacy' };

@@ -1,23 +1,34 @@
 /** Retailer auth (closetx backend). Envelope: { success, data } | { success:false, error }. */
 
-export type RetailerStatus = 'pending_approval' | 'active' | 'terminated' | 'closed';
+/**
+ * 'guest' = a try-before-signup workspace (no identity). 'active' = a real account; whether its
+ * store may sell is the store's `verifiedAt`, not the account's status.
+ */
+export type RetailerStatus = 'guest' | 'active' | 'terminated' | 'closed';
 export type RetailerSubRole = 'owner' | 'manager' | 'staff' | 'delivery_agent';
 
 export interface Retailer {
   id: string; // ret_...
-  email: string;
-  legalName: string;
-  phone: string;
-  gstin: string;
+  /** Absent until the owner adds one during verification (phone is the sign-in identity). */
+  email?: string | null;
+  legalName?: string | null;
+  phone?: string | null;
   status: RetailerStatus;
-  kycVerified?: boolean;
-  storeId?: string; // str_... (once active)
+  storeId?: string; // str_...
   subRole?: RetailerSubRole;
+}
+
+/** The device credential: renews the access token silently (see api/session.ts). */
+export interface DeviceSession {
+  id: string;
+  secret: string;
 }
 
 export interface AuthResult {
   token: string;
   retailer: Retailer;
+  /** Present when the request asked for one (every app login does). */
+  deviceSession?: DeviceSession;
 }
 
 export interface LoginInput {
@@ -25,26 +36,20 @@ export interface LoginInput {
   password: string;
 }
 
-export interface SignupInput {
-  email: string;
-  password: string;
-  legalName: string;
-  phone: string;
-  gstin: string;
-}
-
 /** Normalized auth error surfaced to the UI. */
 export interface AuthError {
-  code: string; // e.g. invalid_credentials, application_pending, validation_error
+  code: string; // e.g. invalid_credentials, signup_identifier_taken, validation_error
   message: string;
   status?: number;
   detail?: string; // raw server response body (for debugging server errors)
-  applicationId?: string;
-  // Owner email of a matched pending/rejected application - supplied by phone-OTP
-  // login (which has no email input) so the status/resubmit screens can key on it.
-  ownerEmail?: string;
-  onboardingToken?: string;
+  /**
+   * Proof of a verified, unregistered phone. An unknown-number OTP login answers 401
+   * `invalid_credentials` with this; the signup call needs it (no second OTP). Kept out of
+   * `details` so callers that log details never print it.
+   */
+  signupToken?: string;
   // Full structured `error.details` from the envelope (e.g. the per-field taken
-  // flags on a signup_identifier_taken collision). Untyped grab-bag by design.
+  // flags on a signup_identifier_taken collision, or `reason` on session_revoked).
+  // Untyped grab-bag by design.
   details?: Record<string, unknown>;
 }

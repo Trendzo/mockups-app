@@ -14,7 +14,7 @@ import { errorMessage } from '../api/request';
 import { colors, radii, spacing } from '../theme/theme';
 import { ensureCameraPermission, openAppSettings } from '../utils/permissions';
 import { usePermissions } from '../utils/usePermission';
-import { useIsGuest } from '../store/guest';
+import { useIsGuest } from '../store/auth';
 import { openDraftInWizard } from '../utils/openDraft';
 import {
   pickAndUploadWithPreviews, uploadLocalWithPreview, type UploadedPhoto,

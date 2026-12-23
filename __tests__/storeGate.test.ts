@@ -1,7 +1,7 @@
 import { gateState, storeGate, type GateMe, type GateState } from '../src/navigation/storeGate';
 import { resolvePermission } from '../src/utils/usePermission';
 
-type Account = 'pending_approval' | 'active' | 'terminated' | 'closed';
+type Account = 'guest' | 'active' | 'terminated' | 'closed';
 type StoreStatus = 'onboarding' | 'active' | 'paused' | 'suspended' | 'terminated';
 
 function me(
@@ -22,12 +22,12 @@ const canAs = (role: string | undefined) => (key: string) => resolvePermission(u
 
 describe('storeGate: mode per account x store state', () => {
   const rows: [Account | undefined, StoreStatus | null, GateState, string][] = [
-    // not approved -> the waiting room, whatever the store says
-    [undefined, null, 'retailer_pending', 'pending'],
-    ['pending_approval', null, 'retailer_pending', 'pending'],
-    ['pending_approval', 'onboarding', 'retailer_pending', 'pending'],
-    // approved but no store yet
-    ['active', null, 'no_store', 'pending'],
+    // no usable account -> setup, whatever the store says (a guest never reaches the gate)
+    [undefined, null, 'account_unknown', 'setup'],
+    ['guest', null, 'account_unknown', 'setup'],
+    ['guest', 'onboarding', 'account_unknown', 'setup'],
+    // an account but no store yet
+    ['active', null, 'no_store', 'setup'],
     // live stores -> the full app
     ['active', 'onboarding', 'ready', 'full'],
     ['active', 'active', 'ready', 'full'],
@@ -51,12 +51,12 @@ describe('storeGate: mode per account x store state', () => {
   });
 
   it('covers every account x store combination without throwing', () => {
-    const accounts: Account[] = ['pending_approval', 'active', 'terminated', 'closed'];
+    const accounts: Account[] = ['guest', 'active', 'terminated', 'closed'];
     const stores: (StoreStatus | null)[] = [null, 'onboarding', 'active', 'paused', 'suspended', 'terminated'];
     for (const a of accounts) {
       for (const s of stores) {
         const g = storeGate(me(a, s));
-        expect(['pending', 'full', 'restricted']).toContain(g.mode);
+        expect(['setup', 'full', 'restricted']).toContain(g.mode);
         // a banner exists exactly when the app is restricted
         expect(g.banner != null).toBe(g.mode === 'restricted');
       }
@@ -65,9 +65,9 @@ describe('storeGate: mode per account x store state', () => {
 
   it('treats an unknown store status as not ready (never opens the app on a guess)', () => {
     expect(gateState({ retailer: { status: 'active' }, store: { status: 'weird' } })).toBe('no_store');
-    expect(storeGate({ retailer: { status: 'something_new' } }).mode).toBe('pending');
-    expect(storeGate(undefined).mode).toBe('pending');
-    expect(storeGate(null).state).toBe('retailer_pending');
+    expect(storeGate({ retailer: { status: 'something_new' } }).mode).toBe('setup');
+    expect(storeGate(undefined).mode).toBe('setup');
+    expect(storeGate(null).state).toBe('account_unknown');
   });
 });
 
@@ -104,9 +104,15 @@ describe('storeGate: legal gate', () => {
     expect(storeGate(me('closed', 'suspended', flags)).mode).toBe('restricted');
   });
 
-  it('never gates a retailer that is not approved yet', () => {
-    expect(storeGate(me('pending_approval', null, { termsAcceptanceRequired: true })).mode).toBe('pending');
-    expect(storeGate(me('active', null, { termsAcceptanceRequired: true })).mode).toBe('pending');
+  it('never gates an account without a usable store', () => {
+    expect(storeGate(me('guest', null, { termsAcceptanceRequired: true })).mode).toBe('setup');
+    expect(storeGate(me('active', null, { termsAcceptanceRequired: true })).mode).toBe('setup');
+  });
+
+  it('gates an unverified store too: a signup records consent, a NEW version must be re-accepted', () => {
+    const g = storeGate(me('active', 'onboarding', { tier: 'unverified', termsAcceptanceRequired: true }));
+    expect(g.state).toBe('unverified');
+    expect(g.mode).toBe('legal');
   });
 });
 
@@ -140,7 +146,7 @@ describe('storeGate: paused store', () => {
   it('blocks resume for a KYC pause - even for the owner - and points at KYC', () => {
     const g = storeGate(me('active', 'paused', { pauseReason: 'kyc_overdue' }), canAs('owner'));
     expect(g.abilities.resume).toEqual({ available: true, allowed: false, blockedBy: 'kyc_overdue' });
-    expect(g.banner?.cta).toEqual({ label: 'Resubmit KYC', target: 'Kyc' });
+    expect(g.banner?.cta).toEqual({ label: 'Resubmit verification', target: 'Verification' });
     expect(g.mode).toBe('restricted');
     // the KYC reason outranks the permission reason: nobody can resume it
     expect(
@@ -262,5 +268,54 @@ describe('storeGate: live store', () => {
     const g = storeGate(me('active', 'onboarding'));
     expect(g.abilities.editCatalog).toBe(true);
     expect(g.abilities.counterBilling).toBe(false);
+  });
+});
+
+describe('storeGate: unverified store (signed up, verification not approved yet)', () => {
+  const unverified = (store: StoreStatus = 'onboarding') => storeGate(me('active', store, { tier: 'unverified' }));
+
+  it('stays inside the app behind a "verify your store" banner', () => {
+    for (const store of ['onboarding', 'active'] as const) {
+      const g = unverified(store);
+      expect(g.state).toBe('unverified');
+      expect(g.mode).toBe('restricted');
+      expect(g.readOnly).toBe(false);
+      expect(g.banner).toMatchObject({
+        tone: 'warning',
+        title: 'Verify your store to start selling',
+        cta: { label: 'Verify store', target: 'Verification' },
+      });
+    }
+  });
+
+  it('builds the catalogue but cannot take orders, bill, or be paid', () => {
+    expect(unverified().abilities).toEqual({
+      viewOrders: false,
+      handleOrders: false,
+      counterBilling: false,
+      editCatalog: true,
+      appeal: false,
+      reopen: false,
+      resume: { available: false, allowed: false, blockedBy: null },
+    });
+  });
+
+  it('becomes the full app once the server says the tier is verified', () => {
+    const g = storeGate(me('active', 'active', { tier: 'verified' }));
+    expect(g.state).toBe('ready');
+    expect(g.mode).toBe('full');
+    expect(g.banner).toBeNull();
+  });
+
+  it('lets a store state that needs attention win over "unverified"', () => {
+    for (const [store, state] of [
+      ['paused', 'store_paused'],
+      ['suspended', 'store_suspended'],
+      ['terminated', 'store_terminated'],
+    ] as const) {
+      expect(storeGate(me('active', store, { tier: 'unverified' })).state).toBe(state);
+    }
+    expect(storeGate(me('closed', 'suspended', { tier: 'unverified' })).state).toBe('account_closed');
+    expect(storeGate(me('terminated', 'active', { tier: 'unverified' })).state).toBe('account_terminated');
   });
 });

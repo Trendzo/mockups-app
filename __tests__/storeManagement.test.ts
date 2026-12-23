@@ -120,7 +120,7 @@ describe('routeForDeepLink (notifications)', () => {
       params: { id: 'po_9' },
     });
     expect(routeForDeepLink('/retailer/payouts')).toEqual({ name: 'Earnings' });
-    expect(routeForDeepLink('/retailer/store/kyc')).toEqual({ name: 'Kyc' });
+    expect(routeForDeepLink('/retailer/store/kyc')).toEqual({ name: 'Verification' });
     // The returns queue + return detail have their own screens now.
     expect(routeForDeepLink('/retailer/returns')).toEqual({ name: 'Returns' });
     expect(routeForDeepLink('/retailer/returns/ret_1')).toEqual({

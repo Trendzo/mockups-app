@@ -22,7 +22,9 @@ import {
 } from '../components';
 import { ScreenProps } from '../navigation/types';
 import { useAuth } from '../store/auth';
-import { useKyc, useRetailerMe } from '../api/onboardingHooks';
+import { useRetailerMe } from '../api/onboardingHooks';
+import { signOut } from '../api/session';
+import { profileRowCopy } from '../utils/verification';
 import { useInbox } from '../api/notifications';
 import { CatalogExportKind, downloadCatalogCsv } from '../api/catalogueExport';
 import { useStoreGate } from '../navigation/useStoreGate';
@@ -34,26 +36,25 @@ import { SUPPORT_URL, WEB_PORTAL_HOME_URL } from '../config/legal';
 export function ProfileScreen({ navigation }: ScreenProps<'Profile'>) {
   const toast = useToast();
   const retailer = useAuth(s => s.retailer);
-  const logout = useAuth(s => s.logout);
   const me = useRetailerMe(!!retailer);
   const gate = useStoreGate();
   const { can } = usePermissions();
-  const kyc = useKyc(!!retailer);
   const inbox = useInbox(!!retailer);
 
   const profile = me.data?.retailer;
   const store = me.data?.store;
-  const storeName = store?.legalName ?? store?.name ?? profile?.storeName;
+  const storeName = store?.name ?? store?.legalName ?? store?.registeredName;
   const posEnabled = store?.posBillingEnabled === true;
   const canCreateProducts = can('listings.create') && gate.abilities.editCatalog;
 
   // Prefer the fresh /retailer/me, fall back to the persisted auth snapshot.
-  const legalName = profile?.legalName ?? retailer?.legalName ?? '-';
+  // Phone is the sign-in identity; the business name, email and GSTIN arrive with verification.
+  const legalName = store?.legalName ?? profile?.legalName ?? retailer?.legalName ?? storeName ?? '-';
   const email = profile?.email ?? retailer?.email ?? '-';
   const phone = profile?.phone ?? retailer?.phone ?? '-';
-  const gstin = profile?.gstin ?? retailer?.gstin ?? '-';
-  const status = (profile?.status ?? retailer?.status ?? 'pending').toString();
-  const initial = (legalName || email).trim().charAt(0).toUpperCase() || '?';
+  const gstin = store?.gstin ?? '-';
+  const status = (profile?.status ?? retailer?.status ?? 'active').toString();
+  const initial = (storeName || legalName || phone).trim().charAt(0).toUpperCase() || '?';
 
   const subRole = profile?.subRole ?? retailer?.subRole;
   // Closure is filed (with a reason) on AccountStatus; this row only shows who may.
@@ -69,20 +70,16 @@ export function ProfileScreen({ navigation }: ScreenProps<'Profile'>) {
   const meAny = me.data as any;
   const st = (meAny?.store ?? {}) as Record<string, any>;
   const rt = (meAny?.retailer ?? {}) as Record<string, any>;
-  const pan = profile?.pan ?? rt.pan ?? st.pan;
-  const contactPhone = profile?.contactPhone ?? rt.contactPhone ?? st.contactPhone;
+  const pan = rt.pan ?? st.pan;
+  const contactPhone = rt.contactPhone ?? st.contactPhone;
   const addressLine = st.addressLine ?? st.address ?? rt.addressLine ?? rt.address;
-  const pincode = st.pincode ?? rt.pincode ?? profile?.pincode;
+  const pincode = st.pincode ?? rt.pincode;
   const address = addressLine
     ? [addressLine, pincode].filter(Boolean).join(', ')
     : undefined;
   const [showAll, setShowAll] = useState(false);
 
-  const kycStatus = kyc.data?.status;
-  const kycNeedsAction =
-    kycStatus === 'pending' ||
-    kycStatus === 'overdue' ||
-    kycStatus === 'rejected';
+  const verificationRow = profileRowCopy(me.data?.verification);
 
   const [exportOpen, setExportOpen] = useState(false);
   const [exporting, setExporting] = useState<CatalogExportKind | null>(null);
@@ -119,7 +116,7 @@ export function ProfileScreen({ navigation }: ScreenProps<'Profile'>) {
   };
 
   const onLogout = () => {
-    logout(); // the app gate swaps to the Login stack automatically
+    signOut(); // revokes this device's session; the app gate swaps to the Login stack
     toast.show('Logged out', 'info');
   };
 
@@ -300,9 +297,9 @@ export function ProfileScreen({ navigation }: ScreenProps<'Profile'>) {
           <ListRow
             icon="shield-checkmark-outline"
             label="Verification (KYC)"
-            hint={kycNeedsAction ? 'Action needed' : 'View your documents'}
-            tone={kycNeedsAction ? 'warning' : undefined}
-            onPress={() => navigation.navigate('Kyc')}
+            hint={verificationRow.hint}
+            tone={verificationRow.needsAction ? 'warning' : undefined}
+            onPress={() => navigation.navigate('Verification')}
           />
           <ListRow
             icon="create-outline"

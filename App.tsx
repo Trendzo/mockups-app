@@ -10,7 +10,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { queryClient } from './src/api/queryClient';
 import { ToastProvider } from './src/components';
 import { RootNavigator } from './src/navigation/RootNavigator';
-import { GuestPromptSheet } from './src/components/GuestPromptSheet';
+import { AllowancePromptSheet } from './src/components/AllowancePromptSheet';
 import { colors } from './src/theme/theme';
 import { flushPendingPushLink, initPush, navigationRef } from './src/services/push';
 
@@ -37,7 +37,7 @@ function App() {
               onStateChange={flushPendingPushLink}
             >
               <RootNavigator />
-              <GuestPromptSheet />
+              <AllowancePromptSheet />
             </NavigationContainer>
           </ToastProvider>
         </QueryClientProvider>

@@ -4,10 +4,10 @@ import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useQuery } from '@tanstack/react-query';
 import type { RootStackParamList } from '../navigation/types';
-import { getGuestConfig } from '../api/guestSession';
-import { useGuestSummary } from '../api/guest';
+import { getGuestConfig, startGuest } from '../api/guestSession';
+import { useAllowance } from '../api/allowance';
 import { errorMessage } from '../api/request';
-import { useGuest } from '../store/guest';
+import { useIsGuest } from '../store/auth';
 import { colors, radii, spacing } from '../theme/theme';
 import { AppText } from './AppText';
 import { Icon } from './Icon';
@@ -16,15 +16,15 @@ import { useToast } from './Toast';
 
 /**
  * "Explore first" entry on the signup and login screens. Hidden when the admin has switched
- * guest mode off (and no guest exists yet), or when the config can't be fetched, so a dead
- * button is never shown. Starting a guest swaps the logged-out navigator onto the guest home
- * (see RootNavigator); an existing guest just navigates back to it.
+ * guest mode off (and this device has no guest yet), or when the config can't be fetched, so a
+ * dead button is never shown. Starting a guest signs this device into a guest workspace, which
+ * swaps the navigator onto the guest home (see RootNavigator); an existing guest just goes back.
  */
 export function GuestEntryLink() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const toast = useToast();
-  const guestId = useGuest((s) => s.guestId);
-  const start = useGuest((s) => s.start);
+  const isGuest = useIsGuest();
+  const { allowance } = useAllowance();
   const [busy, setBusy] = useState(false);
 
   const config = useQuery({
@@ -33,32 +33,30 @@ export function GuestEntryLink() {
     staleTime: 60_000,
     retry: false,
   });
-  const summary = useGuestSummary();
 
-  const max = summary.data?.maxProducts ?? config.data?.maxProducts;
-  if (!guestId && !config.data?.enabled) return null;
+  if (!isGuest && !config.data?.enabled) return null;
 
   const onPress = async () => {
     if (busy) return;
-    if (guestId) {
+    if (isGuest) {
       navigation.navigate('Main');
       return;
     }
     setBusy(true);
     try {
-      await start(); // remounts the logged-out stack onto the guest home
+      await startGuest(); // remounts the navigator onto the guest home
     } catch (e) {
       toast.show(errorMessage(e, "Couldn't start. Check your connection and try again."), 'error');
       setBusy(false);
     }
   };
 
-  const title = guestId ? 'Back to your products' : 'Explore first';
-  const hint = guestId
-    ? summary.data
-      ? `${summary.data.productCount} of ${summary.data.maxProducts} free products added`
+  const title = isGuest ? 'Back to your products' : 'Explore first';
+  const hint = isGuest
+    ? allowance
+      ? `${allowance.products.used} of ${allowance.products.limit} free products added`
       : 'Pick up where you left off'
-    : `Add up to ${max ?? 'a few'} products, no account needed`;
+    : 'Add a few products, no account needed';
 
   return (
     <PressableScale
