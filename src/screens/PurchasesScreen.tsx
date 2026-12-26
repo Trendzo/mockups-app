@@ -35,6 +35,7 @@ import {
 import { errorMessage, idempotencyKey } from '../api/request';
 import { ScreenProps } from '../navigation/types';
 import { colors, spacing } from '../theme/theme';
+import { Icon } from '../components/Icon';
 import { usePermissions } from '../utils/usePermission';
 
 type Mode = 'bill' | 'expense' | 'payment';
@@ -67,7 +68,7 @@ function usePhoto() {
   };
   const picker = (
     <View style={styles.row}>
-      <PrimaryButton label={photo ? 'Retake photo' : 'Take photo'} icon="camera-outline" tone="surface" fullWidth={false} onPress={() => void take('camera')} />
+      <PrimaryButton label={photo ? 'Retake photo' : 'Take photo'} icon={<Icon name="camera-outline" size={18} color={colors.ink} />} tone="surface" fullWidth={false} onPress={() => void take('camera')} />
       <PrimaryButton label="From gallery" tone="surface" fullWidth={false} onPress={() => void take('library')} />
       {photo ? <AppText variant="meta">Photo added</AppText> : null}
     </View>
@@ -168,7 +169,7 @@ function BillCapture({ done }: { done: () => void }) {
           </View>
         </View>
       ))}
-      <PrimaryButton label="Scan stock in" icon="barcode-outline" tone="surface" onPress={() => setScanning(true)} />
+      <PrimaryButton label="Scan stock in" icon={<Icon name="barcode-outline" size={18} color={colors.ink} />} tone="surface" onPress={() => setScanning(true)} />
       <Field label="Note" value={note} onChangeText={setNote} />
       <PrimaryButton
         label="Save draft bill"
