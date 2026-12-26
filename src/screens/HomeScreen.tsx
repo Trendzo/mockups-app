@@ -348,7 +348,8 @@ function StoreHome({ navigation, gate }: ScreenProps<'Home'> & { gate: StoreGate
           title={storeName}
           right={
             <>
-              {store && gate.mode !== 'restricted' ? (
+              {/* Nothing to pause until the store is live (first publish). */}
+              {store && store.status !== 'onboarding' && gate.mode !== 'restricted' ? (
                 <StoreOnlineToggle
                   online={online}
                   pending={setAccept.isPending}
